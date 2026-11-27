@@ -1,9 +1,11 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
+import { useEffect, useMemo, useRef } from 'react';
 import type { Rule, Transaction } from '@/db/schema';
 import type { ChatFilterState, RecentQueryRow } from '@/lib/agent-plan';
+import { DURATION_BASE, EASE } from '@/lib/motion';
 import { useAppStore } from '@/store/use-app-store';
 import { useChatStore, type ChatMessage } from '@/store/use-chat-store';
 
@@ -69,14 +71,32 @@ function ResultRowList({ rowIds }: { rowIds: readonly string[] }) {
 }
 
 export function ChatPanel() {
-  const [input, setInput] = useState('');
   const messages = useChatStore((state) => state.messages);
   const addMessage = useChatStore((state) => state.addMessage);
+  const input = useChatStore((state) => state.input);
+  const setInput = useChatStore((state) => state.setInput);
+  const pendingPrompt = useChatStore((state) => state.pendingPrompt);
+  const clearPendingPrompt = useChatStore((state) => state.clearPendingPrompt);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
+  // Scroll the CHAT CONTAINER to the latest message — never the window
+  // (a bare scrollIntoView would drag the whole dashboard past the hero).
+  // Skipped while empty: there's nothing to reach on mount.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (messages.length === 0) return;
+    const container = bottomRef.current?.parentElement;
+    container?.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
   }, [messages.length]);
+
+  // Confidence indicator click → focus the pre-filled input for that row.
+  // The text itself was set store-side by setPendingPrompt (no setState
+  // here — only DOM focus and the store clear).
+  useEffect(() => {
+    if (pendingPrompt === null) return;
+    inputRef.current?.focus();
+    clearPendingPrompt();
+  }, [pendingPrompt, clearPendingPrompt]);
 
   const send = useMutation({
     mutationFn: async ({
@@ -184,8 +204,11 @@ export function ChatPanel() {
           </p>
         )}
         {messages.map((message) => (
-          <div
+          <motion.div
             key={message.id}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: DURATION_BASE / 1000, ease: EASE }}
             className={
               message.role === 'user'
                 ? 'ml-8 whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm'
@@ -198,7 +221,7 @@ export function ChatPanel() {
               message.rowIds.length > 0 && (
                 <ResultRowList rowIds={message.rowIds} />
               )}
-          </div>
+          </motion.div>
         ))}
         {send.isPending && (
           <p className="text-xs text-muted-foreground">Thinking…</p>
@@ -208,6 +231,7 @@ export function ChatPanel() {
 
       <form onSubmit={submit} className="flex gap-2 border-t p-3">
         <input
+          ref={inputRef}
           value={input}
           onChange={(event) => setInput(event.target.value)}
           placeholder='e.g. "BITCANT is the college canteen, always mark it as Food & Grocery"'

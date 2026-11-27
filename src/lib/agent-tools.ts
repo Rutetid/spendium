@@ -147,7 +147,7 @@ export function createAgentTools(ctx: AgentToolContext) {
 
   const applyBulkEdit = tool({
     description:
-      'Apply a category to EXISTING transactions whose description contains the pattern. Use together with create_rule when a correction applies to already-uploaded rows. Returns how many rows were updated.',
+      'Apply a category to EXISTING transactions whose description contains the pattern. Use together with create_rule when a correction applies to already-uploaded rows. Clears the review flag on updated rows. Returns how many rows were updated.',
     inputSchema: z.object({
       vendorPattern: z.string().min(1),
       category: categoryEnum,
@@ -167,7 +167,7 @@ export function createAgentTools(ctx: AgentToolContext) {
         }
         await db
           .update(transactions)
-          .set({ category })
+          .set({ category, isClarificationNeeded: false })
           .where(
             inArray(
               transactions.id,

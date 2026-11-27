@@ -74,13 +74,19 @@ export function UploadZone() {
           const file = event.dataTransfer.files?.[0];
           if (file) upload.mutate(file);
         }}
-        className={`cursor-pointer rounded-lg border-2 border-dashed p-8 text-center transition-colors ${
+        className={`cursor-pointer rounded-lg border border-dashed p-8 text-center transition-colors ${
           isDragging
             ? 'border-primary bg-primary/5'
-            : 'border-muted-foreground/25 hover:border-muted-foreground/50'
+            : 'border-border-strong hover:border-muted-foreground/50'
         }`}
       >
-        <Upload className="mx-auto mb-3 h-6 w-6 text-muted-foreground" />
+        <Upload
+          aria-hidden
+          width={16}
+          height={16}
+          strokeWidth={1.5}
+          className="mx-auto mb-3 text-muted-foreground"
+        />
         <p className="text-sm font-medium">
           Drag &amp; drop your bank statement PDF
         </p>

@@ -203,11 +203,12 @@ export interface SummaryRow {
 }
 
 /** In-memory filter over an already scope-limited row set (vendor matching
- * reuses `normalizeMatchKey`, same as the Step 2 matcher). */
-export function filterTransactions(
-  rows: readonly SummaryRow[],
+ * reuses `normalizeMatchKey`, same as the Step 2 matcher). Generic so callers
+ * can keep their richer row types (e.g. full `Transaction` rows). */
+export function filterTransactions<T extends SummaryRow>(
+  rows: readonly T[],
   filters: QueryFilters,
-): SummaryRow[] {
+): T[] {
   const key =
     filters.vendorPattern === undefined
       ? null

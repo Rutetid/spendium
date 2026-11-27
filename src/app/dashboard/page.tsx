@@ -1,12 +1,10 @@
 import { asc, eq } from 'drizzle-orm';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { ChatPanel } from '@/components/chat-panel';
-import { SignOutButton } from '@/components/sign-out-button';
-import { TransactionsTable } from '@/components/transactions-table';
-import { UploadZone } from '@/components/upload-zone';
+import { DashboardBody } from '@/components/dashboard-body';
+import { StoreHydrator } from '@/components/store-hydrator';
 import { db } from '@/db';
-import { transactions } from '@/db/schema';
+import { rules, transactions } from '@/db/schema';
 import { auth } from '@/lib/auth';
 
 export default async function DashboardPage() {
@@ -18,26 +16,19 @@ export default async function DashboardPage() {
     redirect('/sign-in');
   }
 
-  const rows = await db
-    .select()
-    .from(transactions)
-    .where(eq(transactions.userId, session.user.id))
-    .orderBy(asc(transactions.date), asc(transactions.id));
+  const [rows, userRules] = await Promise.all([
+    db
+      .select()
+      .from(transactions)
+      .where(eq(transactions.userId, session.user.id))
+      .orderBy(asc(transactions.date), asc(transactions.id)),
+    db.select().from(rules).where(eq(rules.userId, session.user.id)),
+  ]);
 
   return (
-    <main className="mx-auto w-full max-w-6xl p-6">
-      <header className="mb-6 flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold">Dashboard</h1>
-          <p className="text-sm text-muted-foreground">{session.user.email}</p>
-        </div>
-        <SignOutButton />
-      </header>
-      <UploadZone />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <TransactionsTable data={rows} />
-        <ChatPanel />
-      </div>
-    </main>
+    <>
+      <StoreHydrator transactions={rows} rules={userRules} />
+      <DashboardBody hasRows={rows.length > 0} />
+    </>
   );
 }
