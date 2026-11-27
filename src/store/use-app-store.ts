@@ -6,6 +6,7 @@ interface AppState {
   rules: Rule[];
   setTransactions: (transactions: Transaction[]) => void;
   updateTransaction: (id: string, patch: Partial<Transaction>) => void;
+  removeTransaction: (id: string) => void;
   setRules: (rules: Rule[]) => void;
   addRule: (rule: Rule) => void;
   removeRule: (id: string) => void;
@@ -21,6 +22,10 @@ export const useAppStore = create<AppState>()((set) => ({
       transactions: state.transactions.map((txn) =>
         txn.id === id ? { ...txn, ...patch } : txn,
       ),
+    })),
+  removeTransaction: (id) =>
+    set((state) => ({
+      transactions: state.transactions.filter((txn) => txn.id !== id),
     })),
   setRules: (rules) => set({ rules }),
   addRule: (rule) =>

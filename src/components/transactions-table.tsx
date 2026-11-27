@@ -1,6 +1,8 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import {
   ConfidenceIndicator,
   type ConfidenceState,
@@ -21,7 +23,7 @@ import {
   matchedRulesFor,
   type DerivedRow,
 } from '@/lib/dashboard';
-import { formatFullDay, formatInr } from '@/lib/format';
+import { formatDateShort, formatFullDay, formatInr } from '@/lib/format';
 import { useAppStore } from '@/store/use-app-store';
 import { useChatStore } from '@/store/use-chat-store';
 import {
@@ -58,11 +60,13 @@ function promptFor(txn: DerivedRow): string {
 export function TransactionsTable() {
   const transactions = useAppStore((state) => state.transactions);
   const rules = useAppStore((state) => state.rules);
+  const removeTransaction = useAppStore((state) => state.removeTransaction);
   const view = useDashboardStore((state) => state.view);
   const dateMode = useDashboardStore((state) => state.dateMode);
   const customRange = useDashboardStore((state) => state.customRange);
   const setView = useDashboardStore((state) => state.setView);
   const setPendingPrompt = useChatStore((state) => state.setPendingPrompt);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const dateRange = effectiveDateRange({ dateMode, customRange });
   const rows = useMemo(
@@ -75,6 +79,28 @@ export function TransactionsTable() {
       }),
     [transactions, rules, view, dateRange],
   );
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await fetch('/api/transactions', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(json?.error ?? 'Failed to delete.');
+      }
+      return json as { ok: boolean; id: string };
+    },
+    onSuccess: (data) => {
+      setDeleteError(null);
+      removeTransaction(data.id);
+    },
+    onError: (err: Error) => {
+      setDeleteError(err.message);
+    },
+  });
 
   if (transactions.length === 0) return null;
 
@@ -104,23 +130,29 @@ export function TransactionsTable() {
 
   return (
     <div className="rounded-xl border border-border bg-surface p-5">
-      <Table className="text-[13px]">
+      {deleteError && (
+        <p className="mb-3 text-[13px] text-negative">{deleteError}</p>
+      )}
+      <Table className="table-fixed w-full text-[13px]">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className="h-9 pl-0 text-[12px] text-muted-foreground">
+            <TableHead className="h-9 w-20 pl-0 text-[12px] text-muted-foreground">
               Date
             </TableHead>
             <TableHead className="h-9 text-[12px] text-muted-foreground">
               Particulars
             </TableHead>
-            <TableHead className="h-9 text-[12px] text-muted-foreground">
+            <TableHead className="h-9 w-[180px] text-[12px] text-muted-foreground">
               Category
             </TableHead>
-            <TableHead className="h-9 pr-0 text-right text-[12px] text-muted-foreground">
+            <TableHead className="h-9 w-24 pr-0 text-right text-[12px] text-muted-foreground">
               Amount
             </TableHead>
-            <TableHead className="h-9 w-10 pr-0 text-right text-[12px] text-muted-foreground">
+            <TableHead className="h-9 w-9 pr-0 text-right text-[12px] text-muted-foreground">
               <span className="sr-only">Confidence</span>
+            </TableHead>
+            <TableHead className="h-9 w-9 pr-0 text-right text-[12px] text-muted-foreground">
+              <span className="sr-only">Remove</span>
             </TableHead>
           </TableRow>
         </TableHeader>
@@ -128,40 +160,56 @@ export function TransactionsTable() {
           {rows.map((txn) => {
             const credit = txn.type === 'credit';
             return (
-              <TableRow key={txn.id} className="h-11 hover:bg-muted/50">
-                <TableCell className="py-0 pl-0 text-muted-foreground tabular-nums">
-                  {txn.date}
+              <TableRow key={txn.id} className="hover:bg-muted/50">
+                <TableCell className="w-20 py-2 pl-0 align-top text-muted-foreground tabular-nums">
+                  {formatDateShort(txn.date)}
                 </TableCell>
-                <TableCell className="max-w-72 py-0 whitespace-normal">
-                  <span
-                    className="block truncate"
-                    title={txn.particulars}
-                  >
+                <TableCell className="py-2 align-top whitespace-normal break-words">
+                  <span className="block" title={txn.particulars}>
                     {txn.particulars}
                   </span>
                 </TableCell>
-                <TableCell className="py-0">
+                <TableCell className="w-[180px] py-2 align-top">
                   {txn.category !== null && (
-                    <span className="inline-flex items-center gap-2">
+                    <span className="inline-flex items-start gap-2">
                       <span
                         aria-hidden
-                        className="size-2 shrink-0 rounded-full"
+                        className="mt-1.5 size-2 shrink-0 rounded-full"
                         style={{
                           backgroundColor: CATEGORY_COLORS[txn.category],
                         }}
                       />
-                      <span className="truncate">{txn.category}</span>
+                      <span className="break-words">{txn.category}</span>
                     </span>
                   )}
                 </TableCell>
-                <TableCell className="py-0 pr-0 text-right tabular-nums">
+                <TableCell
+                  className={`w-24 py-2 pr-0 align-top text-right tabular-nums ${
+                    credit ? 'text-positive' : ''
+                  }`}
+                >
                   {credit ? `+${formatInr(txn.amount)}` : formatInr(txn.amount)}
                 </TableCell>
-                <TableCell className="py-0 pr-0 text-right">
+                <TableCell className="w-9 py-2 pr-0 align-top text-right">
                   <ConfidenceIndicator
                     state={confidenceFor(txn, rules)}
                     onActivate={() => setPendingPrompt(promptFor(txn))}
                   />
+                </TableCell>
+                <TableCell className="w-9 py-2 pr-0 align-top text-right">
+                  <button
+                    type="button"
+                    aria-label={`Remove ${txn.particulars}`}
+                    disabled={deleteMutation.isPending}
+                    onClick={() => {
+                      if (!window.confirm('Remove this transaction?')) return;
+                      setDeleteError(null);
+                      deleteMutation.mutate(txn.id);
+                    }}
+                    className="inline-flex size-6 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-negative focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+                  >
+                    <Trash2 aria-hidden width={16} height={16} strokeWidth={1.5} />
+                  </button>
                 </TableCell>
               </TableRow>
             );

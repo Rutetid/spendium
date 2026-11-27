@@ -14,6 +14,10 @@ const patchSchema = z.object({
   category: z.enum(CATEGORIES as [CategoryType, ...CategoryType[]]),
 });
 
+const deleteSchema = z.object({
+  id: z.string().min(1).max(64),
+});
+
 export async function PATCH(req: Request) {
   const session = await auth.api.getSession({ headers: req.headers });
   if (!session) {
@@ -52,4 +56,40 @@ export async function PATCH(req: Request) {
     return Response.json({ error: 'Transaction not found.' }, { status: 404 });
   }
   return Response.json({ transaction: row });
+}
+
+export async function DELETE(req: Request) {
+  const session = await auth.api.getSession({ headers: req.headers });
+  if (!session) {
+    return Response.json({ error: 'Not signed in.' }, { status: 401 });
+  }
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return Response.json({ error: 'Invalid JSON body.' }, { status: 400 });
+  }
+  const parsed = deleteSchema.safeParse(body);
+  if (!parsed.success) {
+    return Response.json(
+      { error: 'Invalid delete payload.' },
+      { status: 400 },
+    );
+  }
+
+  const [row] = await db
+    .delete(transactions)
+    .where(
+      and(
+        eq(transactions.id, parsed.data.id),
+        eq(transactions.userId, session.user.id),
+      ),
+    )
+    .returning();
+
+  if (!row) {
+    return Response.json({ error: 'Transaction not found.' }, { status: 404 });
+  }
+  return Response.json({ ok: true, id: row.id });
 }

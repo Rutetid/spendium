@@ -33,3 +33,10 @@ export function formatFullDay(iso: string): string {
   const [year] = iso.split('-');
   return `${formatDay(iso)} ${year}`;
 }
+
+/** DD/MM/YY for compact table display (e.g. 25/09/26). */
+export function formatDateShort(iso: string): string {
+  const [year, month, day] = iso.split('-');
+  if (!year || !month || !day) return iso;
+  return `${day}/${month}/${year.slice(2)}`;
+}
