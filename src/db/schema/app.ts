@@ -46,6 +46,7 @@ export const transactions = pgTable(
       .notNull()
       .default(false),
     userNotes: text('user_notes'),
+    sortOrder: doublePrecision('sort_order'),
   },
   (table) => [
     index('transactions_user_id_date_idx').on(table.userId, table.date),

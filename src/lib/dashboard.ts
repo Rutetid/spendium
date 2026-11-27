@@ -262,6 +262,9 @@ export function deriveDashboardRows(query: DashboardQuery): DerivedRow[] {
   if (query.view === 'review' && source !== 'all') {
     rows = rows.filter((row) => row.flagSource === source);
   }
+  // Newest date first. Within the same date we cannot reliably recover
+  // statement order for pre-existing rows; we do not reorder by bad data.
+  rows = [...rows].sort((a, b) => b.date.localeCompare(a.date));
   const sort = query.sort;
   if (sort) {
     const dir = sort.dir === 'asc' ? 1 : -1;
@@ -271,8 +274,7 @@ export function deriveDashboardRows(query: DashboardQuery): DerivedRow[] {
           ? a.date.localeCompare(b.date)
           : a.amount - b.amount;
       if (cmp !== 0) return cmp * dir;
-      // Stable tie-break: amounts share dates often — keep date order.
-      return a.date.localeCompare(b.date);
+      return 0;
     });
   }
   return rows;

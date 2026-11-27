@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { DashboardBody } from '@/components/dashboard-body';
@@ -21,7 +21,7 @@ export default async function DashboardPage() {
       .select()
       .from(transactions)
       .where(eq(transactions.userId, session.user.id))
-      .orderBy(asc(transactions.date), asc(transactions.id)),
+      .orderBy(desc(transactions.date)),
     db.select().from(rules).where(eq(rules.userId, session.user.id)),
   ]);
 

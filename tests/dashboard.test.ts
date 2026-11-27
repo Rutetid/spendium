@@ -258,17 +258,18 @@ test('deriveDashboardRows: review view + source filter + category drill-down', (
   });
   const all = [conflict, lowConf, clean];
 
-  // all view: everything, flagSource annotated
+  // all view: newest first by default
   const allRows = deriveDashboardRows({ transactions: all, rules, view: 'all' });
   assert.equal(allRows.length, 3);
   assert.deepEqual(
     allRows.map((r) => r.flagSource),
-    ['rule-conflict', 'low-confidence', null],
+    [null, 'low-confidence', 'rule-conflict'],
   );
 
-  // review view: only flagged
+  // review view: only flagged, newest first
   const review = deriveDashboardRows({ transactions: all, rules, view: 'review' });
   assert.equal(review.length, 2);
+  assert.deepEqual(review.map((r) => r.id), [lowConf.id, conflict.id]);
 
   // source filter
   const conflictsOnly = deriveDashboardRows({
@@ -298,7 +299,7 @@ test('deriveDashboardRows: review view + source filter + category drill-down', (
   assert.deepEqual(dated.map((r) => r.id), [lowConf.id]);
 });
 
-test('deriveDashboardRows: sort by amount honours dir, stable on date tiebreak', () => {
+test('deriveDashboardRows: sort by amount honours dir, stable tie-break', () => {
   const base = {
     transactions: [
       txn({ amount: 5, type: 'debit', date: '2026-09-02' }),
@@ -310,8 +311,8 @@ test('deriveDashboardRows: sort by amount honours dir, stable on date tiebreak',
   };
   const asc = deriveDashboardRows({ ...base, sort: { key: 'amount', dir: 'asc' } });
   assert.deepEqual(asc.map((r) => r.amount), [5, 5, 9]);
-  // equal amounts keep date order (Sep 1 row before Sep 2)
-  assert.deepEqual(asc.map((r) => r.date), ['2026-09-01', '2026-09-02', '2026-09-01']);
+  // equal amounts: newer date first
+  assert.deepEqual(asc.map((r) => r.date), ['2026-09-02', '2026-09-01', '2026-09-01']);
 
   const desc = deriveDashboardRows({ ...base, sort: { key: 'amount', dir: 'desc' } });
   assert.deepEqual(desc.map((r) => r.amount), [9, 5, 5]);

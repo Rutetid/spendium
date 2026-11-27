@@ -34,6 +34,13 @@ export function formatFullDay(iso: string): string {
   return `${formatDay(iso)} ${year}`;
 }
 
+export function formatMonthLabel(ym: string): string {
+  const [y, m] = ym.split('-');
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const mi = Number(m) - 1;
+  return `${months[mi] ?? m} ${y}`;
+}
+
 /** DD/MM/YY for compact table display (e.g. 25/09/26). */
 export function formatDateShort(iso: string): string {
   const [year, month, day] = iso.split('-');

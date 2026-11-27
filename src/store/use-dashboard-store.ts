@@ -23,9 +23,11 @@ interface DashboardState {
   view: DashboardView;
   dateMode: DateMode;
   customRange: { from: string; to: string };
+  monthFilter: string | null;
   setView: (view: DashboardView) => void;
   setDateMode: (mode: DateMode) => void;
   setCustomDate: (bound: 'from' | 'to', value: string) => void;
+  setMonthFilter: (month: string | null) => void;
 }
 
 export const useDashboardStore = create<DashboardState>()(
@@ -34,12 +36,14 @@ export const useDashboardStore = create<DashboardState>()(
       view: 'all',
       dateMode: 'full',
       customRange: { from: '', to: '' },
+      monthFilter: null,
       setView: (view) => set({ view }),
       setDateMode: (dateMode) => set({ dateMode }),
       setCustomDate: (bound, value) =>
         set((state) => ({
           customRange: { ...state.customRange, [bound]: value },
         })),
+      setMonthFilter: (monthFilter) => set({ monthFilter }),
     }),
     {
       name: 'spendium-dashboard',
@@ -47,6 +51,7 @@ export const useDashboardStore = create<DashboardState>()(
         view: state.view,
         dateMode: state.dateMode,
         customRange: state.customRange,
+        monthFilter: state.monthFilter,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<DashboardState>;
@@ -55,6 +60,7 @@ export const useDashboardStore = create<DashboardState>()(
           view: p.view === 'review' ? 'review' : 'all',
           dateMode: p.dateMode === 'custom' ? 'custom' : 'full',
           customRange: p.customRange ?? current.customRange,
+          monthFilter: typeof p.monthFilter === 'string' ? p.monthFilter : null,
         };
       },
     },
@@ -62,13 +68,26 @@ export const useDashboardStore = create<DashboardState>()(
 );
 
 /** The active date range for the current mode, or null (= full statement). */
-export function effectiveDateRange(state: {
-  dateMode: DateMode;
-  customRange: { from: string; to: string };
-}): DateRange | null {
+export function effectiveDateRange(
+  state: {
+    dateMode: DateMode;
+    customRange: { from: string; to: string };
+  },
+  monthFilter?: string | null,
+): DateRange | null {
   if (state.dateMode === 'custom') {
     const { from, to } = state.customRange;
     if (!from || !to || from > to) return null;
+    return { from, to };
+  }
+  if (monthFilter) {
+    const [yStr, mStr] = monthFilter.split('-');
+    const y = Number(yStr);
+    const m = Number(mStr);
+    if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) return null;
+    const from = `${yStr}-${mStr}-01`;
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const to = `${yStr}-${mStr}-${String(lastDay).padStart(2, '0')}`;
     return { from, to };
   }
   return null;
@@ -81,6 +100,7 @@ export function useDateFilteredRows(): Transaction[] {
   const transactions = useAppStore((state) => state.transactions);
   const dateMode = useDashboardStore((state) => state.dateMode);
   const customRange = useDashboardStore((state) => state.customRange);
-  const range = effectiveDateRange({ dateMode, customRange });
+  const monthFilter = useDashboardStore((state) => state.monthFilter);
+  const range = effectiveDateRange({ dateMode, customRange }, monthFilter);
   return dateFilteredRows(transactions, range);
 }

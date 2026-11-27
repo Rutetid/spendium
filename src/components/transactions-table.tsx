@@ -65,10 +65,11 @@ export function TransactionsTable() {
   const dateMode = useDashboardStore((state) => state.dateMode);
   const customRange = useDashboardStore((state) => state.customRange);
   const setView = useDashboardStore((state) => state.setView);
+  const monthFilter = useDashboardStore((state) => state.monthFilter);
   const setPendingPrompt = useChatStore((state) => state.setPendingPrompt);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const dateRange = effectiveDateRange({ dateMode, customRange });
+  const dateRange = effectiveDateRange({ dateMode, customRange }, monthFilter);
   const rows = useMemo(
     () =>
       deriveDashboardRows({
