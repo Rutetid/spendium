@@ -8,35 +8,18 @@ export interface DateRange {
   to: string;
 }
 
-/**
- * Pure dashboard analytics for Phase 4. No I/O — unit-tested directly, and
- * safe to import from client components (all dependencies are pure modules).
- *
- * ALL arithmetic lives in this file as `.reduce()`/loops over the Zustand
- * store's transaction array. Nothing here queries the DB or an LLM; the
- * charts/KPIs/table re-run these functions whenever the store changes, which
- * is what makes chat corrections show up live without a page reload.
- */
-
 export type FlagSource = 'rule-conflict' | 'low-confidence';
 export type ReviewSourceFilter = 'all' | FlagSource;
 export type SortKey = 'date' | 'amount';
 export type SortDir = 'asc' | 'desc';
 
-/** Bank rows are stored as positive magnitudes + a debit/credit type — all
- * KPI arithmetic below treats sign as a presentation concern, never parsing. */
 const money = (value: number): number =>
   Math.round((value + Number.EPSILON) * 100) / 100;
 
 export interface Kpis {
-  /** Σ credits */
   totalIncome: number;
-  /** Σ debits */
   totalSpend: number;
-  /** Trading & Investments debits (capital deployed) minus its credits
-   * (withdrawals) — net capital still deployed, not raw totals. */
   tradingNetDeployed: number;
-  /** totalIncome − totalSpend */
   netBalance: number;
   incomeCount: number;
   spendCount: number;
@@ -57,25 +40,43 @@ export function computeKpis(rows: readonly Transaction[]): Kpis {
   let tradingOutCount = 0;
   for (const row of rows) {
     if (row.type === 'credit') {
+      if (row.category === 'Unknown') {
+        incomeCount += 1;
+        continue;
+      }
+      if (row.category === 'Income' || row.category === 'Refund') {
+        totalIncome += row.amount;
+        incomeCount += 1;
+        continue;
+      }
       totalIncome += row.amount;
       incomeCount += 1;
       if (row.category === 'Trading & Investments') {
-        tradingOut += row.amount;
-        tradingOutCount += 1;
-      }
-    } else {
-      totalSpend += row.amount;
-      spendCount += 1;
-      if (row.category === 'Trading & Investments') {
         tradingIn += row.amount;
         tradingInCount += 1;
+      }
+    } else {
+      if (row.category === 'Trading & Investments') {
+        tradingOut += row.amount;
+        tradingOutCount += 1;
+        totalSpend += row.amount;
+        spendCount += 1;
+      } else if (row.category === 'Peer Transfers') {
+        totalSpend += row.amount;
+        spendCount += 1;
+      } else if (row.category === 'Unknown') {
+        totalSpend += row.amount;
+        spendCount += 1;
+      } else {
+        totalSpend += row.amount;
+        spendCount += 1;
       }
     }
   }
   return {
     totalIncome: money(totalIncome),
     totalSpend: money(totalSpend),
-    tradingNetDeployed: money(tradingIn - tradingOut),
+    tradingNetDeployed: money(tradingOut - tradingIn),
     netBalance: money(totalIncome - totalSpend),
     incomeCount,
     spendCount,
@@ -88,27 +89,26 @@ export function computeKpis(rows: readonly Transaction[]): Kpis {
 
 export interface CategorySlice {
   category: CategoryType;
-  /** Σ debit amounts — the donut shows where money WENT, matching the
-   * timeline; credits (income/withdrawals) are KPI material, not spend. */
   total: number;
   count: number;
 }
 
-/** Debits grouped by category, largest first. Null categories can't exist
- * post-upload (the route rejects them) — defensively skipped here. */
 export function computeCategoryBreakdown(
   rows: readonly Transaction[],
 ): CategorySlice[] {
   const byCategory = new Map<CategoryType, CategorySlice>();
   for (const row of rows) {
-    if (row.type !== 'debit' || row.category === null) continue;
-    const slice = byCategory.get(row.category);
+    if (row.type !== 'debit') continue;
+    if (row.category === null) continue;
+    const cat = row.category;
+    if (cat === 'Trading & Investments' || cat === 'Peer Transfers') continue;
+    const slice = byCategory.get(cat);
     if (slice) {
       slice.total = money(slice.total + row.amount);
       slice.count += 1;
     } else {
-      byCategory.set(row.category, {
-        category: row.category,
+      byCategory.set(cat, {
+        category: cat,
         total: money(row.amount),
         count: 1,
       });
@@ -124,8 +124,6 @@ export interface DailySpend {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Daily debit totals across the row set's date span, with zero-spend days
- * included so gaps and date-clustered spikes stay visually honest. */
 export function computeDailySpend(rows: readonly Transaction[]): DailySpend[] {
   if (rows.length === 0) return [];
   const spendByDay = new Map<string, number>();
@@ -134,7 +132,13 @@ export function computeDailySpend(rows: readonly Transaction[]): DailySpend[] {
   for (const row of rows) {
     if (row.date < min) min = row.date;
     if (row.date > max) max = row.date;
-    if (row.type !== 'debit') continue;
+    if (row.type === 'credit') continue;
+    const cat = row.category;
+    if (cat === 'Unknown') {
+      spendByDay.set(row.date, money((spendByDay.get(row.date) ?? 0) + row.amount));
+      continue;
+    }
+    if (cat === 'Trading & Investments' || cat === 'Peer Transfers') continue;
     spendByDay.set(row.date, money((spendByDay.get(row.date) ?? 0) + row.amount));
   }
   const days: DailySpend[] = [];
@@ -149,9 +153,6 @@ export function computeDailySpend(rows: readonly Transaction[]): DailySpend[] {
   return days;
 }
 
-/** Current rules whose pattern appears in this row's normalized
- * particulars — same containment test as `match-rules.ts`. Empty result =
- * no rule explains the row. */
 export function matchedRulesFor(
   txn: Pick<Transaction, 'particulars'>,
   rules: readonly RuleRecord[],
@@ -167,20 +168,6 @@ export function matchedRulesFor(
   return matched;
 }
 
-/**
- * Why is this row flagged? Mirrors the conflict conditions in
- * `match-rules.ts` (same normalizeMatchKey containment, same alternates
- * consistency check) run against the user's CURRENT rules:
- *
- * - matches no rule → the flag came from Step 3 (LLM confidence < high)
- *   or a manual flag_for_review — both are "just assign a category"
- * - matches one consistent rule → rule can't explain the flag → same as above
- * - matches one rule with conflicting alternates → rule-conflict: the user
- *   must confirm which alternate is right (and fix the rule via chat)
- * - matches multiple rules → rule-conflict (substring collision)
- *
- * Returns null for unflagged rows.
- */
 export function flagSource(
   txn: Pick<Transaction, 'particulars' | 'isClarificationNeeded'>,
   rules: readonly RuleRecord[],
@@ -220,9 +207,6 @@ export function flagCounts(
   };
 }
 
-/** Date-range-only slice of the store rows — shared by KPIs, donut and
- * timeline so all three answer the same "over which period?" question.
- * Reuses the chat tool's `filterTransactions` (single implementation). */
 export function dateFilteredRows(
   rows: readonly Transaction[],
   dateRange?: DateRange | null,
@@ -235,7 +219,6 @@ export interface DashboardQuery {
   rules: readonly RuleRecord[];
   view: 'all' | 'review';
   dateRange?: DateRange | null;
-  /** Donut-slice drill-down — narrows the TABLE only, never the KPIs. */
   categoryFilter?: CategoryType | null;
   reviewSource?: ReviewSourceFilter;
   sort?: { key: SortKey; dir: SortDir };
@@ -245,9 +228,6 @@ export interface DerivedRow extends Transaction {
   flagSource: FlagSource | null;
 }
 
-/** The exact row set the table renders, derived through the chat tool's
- * `filterTransactions` (date + category + needsReview are its native
- * filters) plus review-source narrowing and a stable sort. */
 export function deriveDashboardRows(query: DashboardQuery): DerivedRow[] {
   const filtered = filterTransactions(query.transactions, {
     dateRange: query.dateRange ?? undefined,
@@ -262,8 +242,6 @@ export function deriveDashboardRows(query: DashboardQuery): DerivedRow[] {
   if (query.view === 'review' && source !== 'all') {
     rows = rows.filter((row) => row.flagSource === source);
   }
-  // Newest date first. Within the same date we cannot reliably recover
-  // statement order for pre-existing rows; we do not reorder by bad data.
   rows = [...rows].sort((a, b) => b.date.localeCompare(a.date));
   const sort = query.sort;
   if (sort) {

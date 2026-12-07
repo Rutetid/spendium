@@ -88,9 +88,9 @@ test('merge with mocked LLM response: rule-matched rows untouched, only nulls ov
   assert.equal(merged[1].category, 'Trading & Investments');
   assert.deepEqual(merged[1].tags, ['groww']);
   assert.equal(merged[1].isClarificationNeeded, false); // confidence: high
-  assert.equal(merged[3].category, 'Food & Grocery');
+  assert.equal(merged[3].category, 'Unknown'); // low confidence => Unknown
   assert.deepEqual(merged[3].tags, ['blinkit']);
-  assert.equal(merged[3].isClarificationNeeded, true); // confidence: low
+  assert.equal(merged[3].isClarificationNeeded, true);
 
   // Nothing left for Step 3.
   assert.ok(merged.every((t) => t.category !== null));
@@ -102,11 +102,11 @@ test('merge does not mutate its input', () => {
   assert.equal(input[0].category, null);
 });
 
-test('merge: medium confidence flags for review exactly like low', () => {
+test('merge: medium confidence peer without evidence becomes Unknown and flagged', () => {
   const merged = mergeLlmResults([needsLlmA], [
     { category: 'Peer Transfers', tags: ['x'], confidence: 'medium' },
   ]);
-  assert.equal(merged[0].category, 'Peer Transfers');
+  assert.equal(merged[0].category, 'Unknown');
   assert.equal(merged[0].isClarificationNeeded, true);
 });
 

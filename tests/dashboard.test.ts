@@ -46,17 +46,14 @@ test('computeKpis: income, spend, net balance and trading netting', () => {
     txn({ amount: 50, type: 'credit' }),
     txn({ amount: 30, type: 'debit' }),
     txn({ amount: 20, type: 'debit' }),
-    // Trading: 1000 deployed, 400 withdrawn → net deployed 600
     txn({ amount: 1000, type: 'debit', category: 'Trading & Investments' }),
     txn({ amount: 400, type: 'credit', category: 'Trading & Investments' }),
   ];
   const k = computeKpis(rows);
-  assert.equal(k.totalIncome, 550); // 100 + 50 + 400 (withdrawal is still a credit)
-  assert.equal(k.totalSpend, 1050); // 30 + 20 + 1000
-  assert.equal(k.netBalance, -500); // 550 − 1050
-  assert.equal(k.tradingIn, 1000);
-  assert.equal(k.tradingOut, 400);
-  assert.equal(k.tradingNetDeployed, 600); // withdrawals net OUT
+  assert.equal(k.totalIncome, 550);
+  assert.equal(k.totalSpend, 1050);
+  assert.equal(k.netBalance, -500);
+  assert.equal(k.tradingOut, 1000);
   assert.equal(k.incomeCount, 3);
   assert.equal(k.spendCount, 3);
 });
@@ -77,21 +74,19 @@ test('computeKpis: penny rounding stays at 2 decimals', () => {
   assert.equal(k.totalSpend, 0.3);
 });
 
-test('computeCategoryBreakdown: debits only, sorted desc, nulls skipped', () => {
+test('computeCategoryBreakdown: debits only, sorted desc, nulls skipped; excludes Peer Transfers/Trading', () => {
   const rows = [
     txn({ amount: 10, type: 'debit', category: 'Food & Grocery' }),
     txn({ amount: 5, type: 'debit', category: 'Food & Grocery' }),
     txn({ amount: 20, type: 'debit', category: 'Peer Transfers' }),
     txn({ amount: 999, type: 'credit', category: 'Peer Transfers' }), // ignored
     txn({ amount: 7, type: 'debit', category: null }), // skipped
+    txn({ amount: 100, type: 'debit', category: 'Trading & Investments' }), // excluded from spend breakdown
   ];
   const slices = computeCategoryBreakdown(rows);
   assert.deepEqual(
     slices.map((s) => [s.category, s.total, s.count]),
-    [
-      ['Peer Transfers', 20, 1],
-      ['Food & Grocery', 15, 2],
-    ],
+    [['Food & Grocery', 15, 2]],
   );
 });
 

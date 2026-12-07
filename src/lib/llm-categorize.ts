@@ -47,19 +47,56 @@ export function buildLlmPayload(
     }));
 }
 
+function hasPhoneHandle(txn: MatchedTransaction | { particulars: string }): boolean {
+  return /\bphone-handle\b/i.test(txn.particulars);
+}
+
+function hasQrHandle(txn: MatchedTransaction | { particulars: string }): boolean {
+  return /\bqr-handle\b/i.test(txn.particulars);
+}
+
+function isRoundAmount(amount: number): boolean {
+  return amount >= 50 && amount % 50 === 0;
+}
+
+function peerEvidenceOk(
+  txn: MatchedTransaction,
+  all: readonly MatchedTransaction[],
+): boolean {
+  if (hasQrHandle(txn)) return false;
+  // credit from person-style payee: treat credits with phone-handle as person-style evidence
+  if (txn.type === 'credit' && hasPhoneHandle(txn)) return true;
+  if (txn.type === 'credit' && txn.counterparty) {
+    // person-style heuristic: no obvious merchant words? not perfect; allow if phone-handle not present but counterparty exists and has two-way flow
+  }
+  // two-way flow with same counterparty/matchKey in statement
+  const key = txn.counterparty && txn.counterparty.length > 0 ? `cp:${txn.counterparty}` : `mk:${txn.matchKey}`;
+  let hasOtherDir = false;
+  for (const t of all) {
+    if (t === txn) continue;
+    const k = t.counterparty && t.counterparty.length > 0 ? `cp:${t.counterparty}` : `mk:${t.matchKey}`;
+    if (k !== key) continue;
+    if (t.type !== txn.type) {
+      hasOtherDir = true;
+      break;
+    }
+  }
+  if (hasOtherDir) return true;
+  // phone-handle AND round amount (phone-handle alone not enough)
+  if (hasPhoneHandle(txn) && isRoundAmount(txn.amount)) return true;
+  return false;
+}
+
 /**
  * Merge LLM results back into the transaction list.
  *
- * - Transactions already categorized by a rule are returned untouched.
- * - Null-category transactions are filled from `results` in order.
- * - `confidence` below `'high'` (`low`, and `medium` — emitted by
- *   gemini-class models) sets `isClarificationNeeded: true` (same flag the
- *   rule matcher uses for conflicting rules, so Phase 4 can treat both
- *   sources uniformly).
- * - A length mismatch (short or long results) throws — callers must fail
- *   the upload rather than insert a partially categorized statement.
+ * Tiers:
+ * - high → applied (category set, not flagged) unless Peer Transfers fails evidence -> Unknown
+ * - medium → suggested (category kept, flagged for review) unless Peer Transfers fails evidence -> Unknown
+ * - low → unknown (category set to Unknown, flagged)
  *
- * Pure function: testable with a mocked LLM response, no API involved.
+ * Rule-matched rows are returned untouched. A length mismatch throws.
+ * Peer Transfers from LLM require evidence; otherwise downgraded to Unknown.
  */
 export function mergeLlmResults(
   transactions: readonly MatchedTransaction[],
@@ -75,13 +112,24 @@ export function mergeLlmResults(
       );
     }
     cursor += 1;
+    if (result.confidence === 'low') {
+      return {
+        ...txn,
+        category: 'Unknown',
+        tags: result.tags,
+        isClarificationNeeded: true,
+      } as MatchedTransaction;
+    }
+    let cat = result.category;
+    if (cat === 'Peer Transfers' && !peerEvidenceOk(txn, transactions)) {
+      cat = 'Unknown';
+    }
     return {
       ...txn,
-      category: result.category,
+      category: cat,
       tags: result.tags,
-      isClarificationNeeded:
-        result.confidence === 'high' ? txn.isClarificationNeeded : true,
-    };
+      isClarificationNeeded: result.confidence === 'medium',
+    } as MatchedTransaction;
   });
   if (cursor !== results.length) {
     throw new Error(
@@ -113,7 +161,7 @@ ${CATEGORIES.join(', ')}
 
 Output format: a JSON object {"elements": [...]} containing exactly ${payload.length} elements, one per input transaction, in the same order (element i corresponds to transaction i). Each element must be {"category": "<one category from the list>", "tags": ["short", "labels"], "confidence": "high" | "medium" | "low"}.
 
-Confidence: "high" when the description clearly implies the category; "medium" when the merchant is recognizable but the category is only likely; "low" when you are guessing — unknown merchant, ambiguous wording, or a description that was partially redacted for privacy (handles and phone numbers were removed before sending).
+Confidence: "high" when the description clearly implies the category; "medium" when the merchant is recognizable but the category is only likely; "low" when you are guessing — unknown merchant or ambiguous wording.
 
 Tags: 0 to 3 short labels (merchant/channel), no personal data.
 

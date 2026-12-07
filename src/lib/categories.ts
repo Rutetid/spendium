@@ -3,22 +3,32 @@ export type CategoryType =
   | 'Clothing & Apparel'
   | 'General Shopping & Electronics'
   | 'Travel & Trips'
+  | 'Transport'
+  | 'Medical'
   | 'Subscriptions & Utilities'
   | 'Trading & Investments'
   | 'Peer Transfers'
   | 'Bank Charges'
-  | 'Other';
+  | 'Income'
+  | 'Refund'
+  | 'Other'
+  | 'Unknown';
 
 export const CATEGORIES: CategoryType[] = [
   'Food & Grocery',
   'Clothing & Apparel',
   'General Shopping & Electronics',
   'Travel & Trips',
+  'Transport',
+  'Medical',
   'Subscriptions & Utilities',
   'Trading & Investments',
   'Peer Transfers',
   'Bank Charges',
+  'Income',
+  'Refund',
   'Other',
+  'Unknown',
 ];
 
 /** UI palette — display colors for category dots, chart segments and thin
@@ -40,18 +50,21 @@ export const CATEGORY_PALETTE: CategoryVisual[] = [
   { name: 'Other', color: '#A8A29E' },
 ];
 
-/** The spec's 8-color palette mapped onto the app's 9 categories — the two
- * shopping categories share Shopping pink (color never travels alone: every
- * use pairs it with a label). Single source for chart bars, table dots and
- * any category swatch. Lowercase hex (palette contract test). */
+/** Color mapping for the app's category enum (includes Transport/Medical/Unknown
+ * beyond the 8-swatch palette used on kitchen-sink). */
 export const CATEGORY_COLORS: Record<CategoryType, string> = {
   'Food & Grocery': '#e0925a',
   'Clothing & Apparel': '#cc78a6',
   'General Shopping & Electronics': '#cc78a6',
   'Travel & Trips': '#4fa3a5',
+  Transport: '#4fa3a5',
+  Medical: '#d9706b',
   'Subscriptions & Utilities': '#a0a35a',
   'Trading & Investments': '#6b7fd7',
   'Peer Transfers': '#9a7bd0',
   'Bank Charges': '#d9706b',
+  Income: '#059669',
+  Refund: '#0ea5e9',
   Other: '#a8a29e',
+  Unknown: '#78716c',
 };
