@@ -2,12 +2,24 @@
 
 import { useMutation } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { useEffect, useMemo, useRef } from 'react';
+import { ArrowUp, CircleAlert, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { cn } from 'cn';
+import { ChangeReceipt } from '@/components/copilot/change-receipt';
+import { ResultRows } from '@/components/copilot/result-rows';
+import { RichText } from '@/components/copilot/rich-text';
+import { ThinkingLine } from '@/components/copilot/thinking-line';
 import type { Rule, Transaction } from '@/db/schema';
+import { useMounted } from '@/hooks/use-media-query';
 import type { ChatFilterState, RecentQueryRow } from '@/lib/agent-plan';
-import { DURATION_BASE, EASE } from '@/lib/motion';
+import {
+  diffTransactions,
+  summarizeChanges,
+  undoRequests,
+  type UndoRequest,
+} from '@/lib/change-diff';
 import { useAppStore } from '@/store/use-app-store';
-import { useChatStore, type ChatMessage } from '@/store/use-chat-store';
+import { useChatStore, type ChatMessage, type ChatReceipt } from '@/store/use-chat-store';
 
 interface ChatResponse {
   reply: string;
@@ -18,235 +30,307 @@ interface ChatResponse {
   rules?: Rule[];
 }
 
-/** Longest row list rendered beneath a reply; the aggregate answer is in the
- * reply text itself — this is the full-detail reference the model can't show. */
-const MAX_VISIBLE_ROWS = 10;
+const SUGGESTIONS = [
+  'How much did I spend on food this month?',
+  'What were my five biggest payments?',
+  'Which vendors do I pay most often?',
+];
+
+const COMPOSER_MAX_PX = 140;
 
 /**
- * Full-detail rows for one assistant reply, hydrated from the app store by id.
- * The model only ever saw SANITIZED particulars; these are the real ones from
- * the client's already-loaded data — no fetch, no matching against the reply.
+ * The copilot conversation. History is client-side only; each request sends
+ * the current message, the previous exchange and the small structured filter
+ * state (never the full log). When a tool mutates data, the returned rows
+ * replace the store, so the table, KPIs and charts update in the same tick,
+ * and the reply carries a receipt computed by diffing the store.
  */
-function ResultRowList({ rowIds }: { rowIds: readonly string[] }) {
-  const transactions = useAppStore((state) => state.transactions);
-  const rows = useMemo(() => {
-    const byId = new Map(transactions.map((txn) => [txn.id, txn]));
-    return rowIds
-      .map((id) => byId.get(id))
-      .filter((txn): txn is Transaction => txn !== undefined)
-      .slice(0, MAX_VISIBLE_ROWS);
-  }, [rowIds, transactions]);
+export function ChatPanel({ className }: { className?: string }) {
+  const mounted = useMounted();
+  const messages = useChatStore((s) => s.messages);
+  const addMessage = useChatStore((s) => s.addMessage);
+  const input = useChatStore((s) => s.input);
+  const setInput = useChatStore((s) => s.setInput);
+  const pendingPrompt = useChatStore((s) => s.pendingPrompt);
+  const clearPendingPrompt = useChatStore((s) => s.clearPendingPrompt);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  /** Undo payloads live in memory only: after a reload, older receipts
+   * can't be undone (they might overwrite newer changes). */
+  const [undoById, setUndoById] = useState<Record<string, UndoRequest[]>>({});
 
-  if (rows.length === 0) return null;
-  const hidden = rowIds.length - rows.length;
-  return (
-    <div className="mt-2 space-y-1.5 border-t pt-2">
-      <p className="text-xs font-medium text-muted-foreground">
-        Query result
-      </p>
-      <ul className="space-y-1.5">
-        {rows.map((txn) => (
-          <li key={txn.id} className="text-xs">
-            <div className="flex justify-between gap-2">
-              <span className="whitespace-nowrap text-muted-foreground">
-                {txn.date}
-              </span>
-              <span className="shrink-0 tabular-nums">
-                {txn.amount.toFixed(2)} ({txn.type})
-              </span>
-            </div>
-            <p className="break-words">{txn.particulars}</p>
-            <p className="text-muted-foreground">
-              {txn.category ?? 'uncategorized'}
-              {txn.isClarificationNeeded ? ' · flagged' : ''}
-            </p>
-          </li>
-        ))}
-      </ul>
-      {hidden > 0 && (
-        <p className="text-xs text-muted-foreground">+ {hidden} more…</p>
-      )}
-    </div>
-  );
-}
+  const visible = mounted ? messages : [];
 
-export function ChatPanel() {
-  const messages = useChatStore((state) => state.messages);
-  const addMessage = useChatStore((state) => state.addMessage);
-  const input = useChatStore((state) => state.input);
-  const setInput = useChatStore((state) => state.setInput);
-  const pendingPrompt = useChatStore((state) => state.pendingPrompt);
-  const clearPendingPrompt = useChatStore((state) => state.clearPendingPrompt);
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  // Scroll the CHAT CONTAINER to the latest message — never the window
-  // (a bare scrollIntoView would drag the whole dashboard past the hero).
-  // Skipped while empty: there's nothing to reach on mount.
   useEffect(() => {
-    if (messages.length === 0) return;
-    const container = bottomRef.current?.parentElement;
-    container?.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
-  }, [messages.length]);
+    const el = scrollRef.current;
+    if (!el || visible.length === 0) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  }, [visible.length]);
 
-  // Confidence indicator click → focus the pre-filled input for that row.
-  // The text itself was set store-side by setPendingPrompt (no setState
-  // here — only DOM focus and the store clear).
+  // Row "Ask the copilot" → focus the prefilled composer, caret at the end.
   useEffect(() => {
     if (pendingPrompt === null) return;
-    inputRef.current?.focus();
+    const el = inputRef.current;
+    if (el) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+      autosize(el);
+    }
     clearPendingPrompt();
   }, [pendingPrompt, clearPendingPrompt]);
 
   const send = useMutation({
-    mutationFn: async ({
-      text,
-      context,
-    }: {
-      text: string;
-      context: ChatMessage[];
-    }) => {
-      const transactionIds = useAppStore
-        .getState()
-        .transactions.map((txn) => txn.id);
+    mutationFn: async ({ text, context }: { text: string; context: ChatMessage[] }) => {
+      const before = {
+        transactions: useAppStore.getState().transactions,
+        ruleIds: new Set(useAppStore.getState().rules.map((rule) => rule.id)),
+      };
       const { filterState, lastResultRows } = useChatStore.getState();
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: text,
-          // Last exchange only (prior user message + assistant reply) — the
-          // server resends it as short-term context so follow-ups resolve;
-          // anything older stays client-side (Phase 3 spec).
           context: context.map(({ role, content }) => ({ role, content })),
           filterState,
           lastResultRows,
-          transactionIds,
+          transactionIds: before.transactions.map((txn) => txn.id),
         }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
-        throw new Error(json?.error ?? 'Chat failed.');
+        // 502 = every model in the provider chain failed. Say what the user
+        // most needs to know: nothing was changed, and it's worth a retry.
+        throw new Error(
+          res.status === 502
+            ? 'No model could answer just now. Nothing was changed. Try again in a moment.'
+            : res.status >= 500
+              ? 'The copilot hit a problem. Nothing was changed.'
+              : (json?.error ?? 'The copilot couldn’t answer that.'),
+        );
       }
-      return json as ChatResponse;
+      return { data: json as ChatResponse, before };
     },
-    onSuccess: (data) => {
-      if (data.transactions) {
-        useAppStore.getState().setTransactions(data.transactions);
+    onSuccess: ({ data, before }) => {
+      const app = useAppStore.getState();
+      let receipt: ChatReceipt | undefined;
+      let undo: UndoRequest[] | null = null;
+
+      const changes = data.transactions ? diffTransactions(before.transactions, data.transactions) : [];
+      const newRules = data.rules ? data.rules.filter((rule) => !before.ruleIds.has(rule.id)) : [];
+      if (data.transactions) app.setTransactions(data.transactions);
+      if (data.rules) app.setRules(data.rules);
+      if (changes.length > 0) app.markChanged(changes.map((change) => change.id));
+      if (changes.length > 0 || newRules.length > 0) {
+        receipt = {
+          summary: summarizeChanges(changes),
+          ids: changes.map((change) => change.id),
+          rules: newRules.map((rule) => ({ pattern: rule.vendorPattern, category: rule.category })),
+        };
+        if (newRules.length === 0 && changes.length > 0) undo = undoRequests(changes);
       }
-      if (data.rules) {
-        useAppStore.getState().setRules(data.rules);
-      }
-      if (data.filterState) {
-        useChatStore.getState().setFilterState(data.filterState);
-      }
-      if (data.lastResultRows !== undefined) {
-        useChatStore.getState().setLastResultRows(data.lastResultRows);
-      }
+
+      if (data.filterState) useChatStore.getState().setFilterState(data.filterState);
+      if (data.lastResultRows !== undefined) useChatStore.getState().setLastResultRows(data.lastResultRows);
+
+      const id = crypto.randomUUID();
       addMessage({
-        id: crypto.randomUUID(),
+        id,
         role: 'assistant',
         content: data.reply,
-        // Attach the queried row ids to THIS reply so the list renders beneath
-        // it; the rows themselves stay in lastResultRows for the next request.
         rowIds: data.lastResultRows?.map((row) => row.id),
+        receipt,
       });
+      // Only the newest change is undoable.
+      setUndoById(undo ? { [id]: undo } : {});
     },
-    onError: (error) => {
+    onError: (error, { text }) => {
       addMessage({
         id: crypto.randomUUID(),
         role: 'assistant',
-        content: `Something went wrong: ${error.message}`,
+        content: error.message,
+        error: true,
+        retryText: text,
       });
     },
   });
 
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault();
-    const text = input.trim();
+  const submit = (raw: string) => {
+    const text = raw.trim();
     if (text.length === 0 || send.isPending) return;
-    const userMessage: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      content: text,
-    };
-    // Capture the preceding exchange BEFORE appending the new message, so
-    // the server gets user(n-1) + assistant(n-1) as context for this turn.
+    // Short-term context: the previous successful exchange only.
     const prev = messages.at(-2);
     const last = messages.at(-1);
     const context =
-      prev !== undefined &&
-      last !== undefined &&
-      prev.role === 'user' &&
-      last.role === 'assistant'
-        ? [prev, last]
-        : [];
-    addMessage(userMessage);
+      prev?.role === 'user' && last?.role === 'assistant' && !last.error ? [prev, last] : [];
+    addMessage({ id: crypto.randomUUID(), role: 'user', content: text });
     setInput('');
+    if (inputRef.current) inputRef.current.style.height = '';
     send.mutate({ text, context });
   };
 
   return (
-    <section className="flex h-[560px] flex-col rounded-lg border">
-      <header className="border-b px-4 py-2">
-        <h2 className="text-sm font-medium">Assistant</h2>
-        <p className="text-xs text-muted-foreground">
-          Corrections become saved rules — future uploads need fewer LLM calls
-        </p>
-      </header>
-
-      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
-        {messages.length === 0 && (
-          <p className="text-xs text-muted-foreground">
-            Try: &ldquo;BITCANT is the college canteen, always mark it as Food
-            &amp; Grocery&rdquo; or &ldquo;How much did I spend on food this
-            month?&rdquo;
-          </p>
+    <section className={cn('flex min-h-0 flex-col', className)}>
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+        {visible.length === 0 && !send.isPending ? (
+          <EmptyState onPick={submit} />
+        ) : (
+          <ol className="space-y-5">
+            {visible.map((message) => (
+              <MessageItem
+                key={message.id}
+                message={message}
+                undo={undoById[message.id] ?? null}
+                onUndone={() => setUndoById({})}
+                onRetry={submit}
+                retryDisabled={send.isPending}
+              />
+            ))}
+            {send.isPending && (
+              <li>
+                <ThinkingLine />
+              </li>
+            )}
+          </ol>
         )}
-        {messages.map((message) => (
-          <motion.div
-            key={message.id}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: DURATION_BASE / 1000, ease: EASE }}
-            className={
-              message.role === 'user'
-                ? 'ml-8 whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm'
-                : 'mr-8 whitespace-pre-wrap rounded-lg bg-primary/10 px-3 py-2 text-sm'
-            }
-          >
-            {message.content}
-            {message.role === 'assistant' &&
-              message.rowIds !== undefined &&
-              message.rowIds.length > 0 && (
-                <ResultRowList rowIds={message.rowIds} />
-              )}
-          </motion.div>
-        ))}
-        {send.isPending && (
-          <p className="text-xs text-muted-foreground">Thinking…</p>
-        )}
-        <div ref={bottomRef} />
       </div>
 
-      <form onSubmit={submit} className="flex gap-2 border-t p-3">
-        <input
-          ref={inputRef}
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          placeholder='e.g. "BITCANT is the college canteen, always mark it as Food & Grocery"'
-          aria-label="Message the assistant"
-          disabled={send.isPending}
-          className="h-9 min-w-0 flex-1 rounded-md border bg-transparent px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
-        />
-        <button
-          type="submit"
-          disabled={send.isPending || input.trim().length === 0}
-          className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50"
-        >
-          Send
-        </button>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit(input);
+        }}
+        className="shrink-0 border-t border-border p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:pb-3"
+      >
+        <div className="flex items-end gap-2 rounded-lg border border-border-strong bg-background px-3 py-2 transition-colors focus-within:border-muted-foreground/60">
+          <textarea
+            ref={inputRef}
+            value={input}
+            rows={1}
+            onChange={(event) => {
+              setInput(event.target.value);
+              autosize(event.target);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                submit(input);
+              }
+            }}
+            maxLength={2000}
+            placeholder="Ask, or correct a category…"
+            aria-label="Message the copilot"
+            className="max-h-[140px] min-h-6 flex-1 resize-none bg-transparent py-0.5 text-[13.5px] leading-6 text-foreground outline-none placeholder:text-subtle"
+          />
+          <button
+            type="submit"
+            aria-label="Send"
+            disabled={send.isPending || input.trim().length === 0}
+            className="pressable grid size-7 shrink-0 place-items-center rounded-md bg-accent text-accent-foreground transition-opacity disabled:opacity-30"
+          >
+            <ArrowUp className="size-4" strokeWidth={2.2} />
+          </button>
+        </div>
+        <p className="mt-1.5 hidden px-1 text-[11px] text-subtle lg:block">
+          Enter to send · Shift+Enter for a new line
+        </p>
       </form>
     </section>
+  );
+}
+
+function autosize(el: HTMLTextAreaElement) {
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_PX)}px`;
+}
+
+function EmptyState({ onPick }: { onPick: (text: string) => void }) {
+  return (
+    <div className="flex h-full flex-col justify-end pb-2">
+      <h3 className="page-title text-[22px] leading-tight">Ask about your money, or teach it.</h3>
+      <p className="mt-2 text-[13px] text-muted-foreground">
+        Tell it once that a vendor is food or rent and it remembers for every
+        future statement.
+      </p>
+      <ul className="mt-5 space-y-1.5">
+        {SUGGESTIONS.map((text) => (
+          <li key={text}>
+            <button
+              type="button"
+              onClick={() => onPick(text)}
+              className="pressable w-full rounded-lg border border-border bg-background/50 px-3 py-2.5 text-left text-[13px] text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
+            >
+              {text}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function MessageItem({
+  message,
+  undo,
+  onUndone,
+  onRetry,
+  retryDisabled,
+}: {
+  message: ChatMessage;
+  undo: UndoRequest[] | null;
+  onUndone: () => void;
+  onRetry: (text: string) => void;
+  retryDisabled: boolean;
+}) {
+  if (message.role === 'user') {
+    return (
+      <motion.li
+        initial={{ opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+        className="ml-8 flex justify-end"
+      >
+        <p className="rounded-lg rounded-br-sm bg-raised px-3 py-2 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words">
+          {message.content}
+        </p>
+      </motion.li>
+    );
+  }
+
+  return (
+    <motion.li
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+      className="text-[13.5px] leading-relaxed"
+    >
+      {message.error ? (
+        <div className="rounded-lg border border-border bg-raised px-3 py-2.5">
+          <p className="flex gap-2">
+            <CircleAlert aria-hidden className="mt-[3px] size-3.5 shrink-0 text-negative" strokeWidth={2} />
+            <span>{message.content}</span>
+          </p>
+          {message.retryText && (
+            <button
+              type="button"
+              disabled={retryDisabled}
+              onClick={() => onRetry(message.retryText!)}
+              className="pressable mt-1.5 ml-5.5 inline-flex items-center gap-1 text-[12.5px] font-medium text-accent hover:text-accent/80 disabled:opacity-50"
+            >
+              <RotateCcw className="size-3.5" strokeWidth={1.8} />
+              Try again
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="text-foreground/95">
+          <RichText text={message.content} />
+        </div>
+      )}
+      {message.receipt && (
+        <ChangeReceipt receipt={message.receipt} undo={undo} onUndone={onUndone} />
+      )}
+      {message.rowIds && message.rowIds.length > 0 && <ResultRows rowIds={message.rowIds} />}
+    </motion.li>
   );
 }
