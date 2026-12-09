@@ -1,6 +1,16 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { ChatFilterState, RecentQueryRow } from '@/lib/agent-plan';
+import type { CategoryType } from '@/lib/categories';
+import type { ChangeSummary } from '@/lib/change-diff';
+
+/** What a mutating reply actually changed, computed client-side by diffing
+ * the store before and after (never taken from the model's prose). */
+export interface ChatReceipt {
+  summary: ChangeSummary;
+  ids: string[];
+  rules: { pattern: string; category: CategoryType }[];
+}
 
 export interface ChatMessage {
   id: string;
@@ -11,6 +21,10 @@ export interface ChatMessage {
    * agent-tools). chat-panel hydrates full, unsanitized detail for display
    * from the app store by these ids, so no raw text needs to live here. */
   rowIds?: string[];
+  receipt?: ChatReceipt;
+  /** A failed request: shown with Retry, which resends `retryText`. */
+  error?: boolean;
+  retryText?: string;
 }
 
 const emptyFilterState = (): ChatFilterState => ({
@@ -84,6 +98,7 @@ export const useChatStore = create<ChatState>()(
         const p = (persisted ?? {}) as Partial<ChatState>;
         return {
           ...current,
+          messages: Array.isArray(p.messages) ? p.messages : current.messages,
           filterState: p.filterState ?? current.filterState,
           lastResultRows: p.lastResultRows ?? current.lastResultRows,
         };

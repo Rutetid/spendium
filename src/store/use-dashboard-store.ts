@@ -24,6 +24,9 @@ interface DashboardState {
   dateMode: DateMode;
   customRange: { from: string; to: string };
   monthFilter: string | null;
+  /** Copilot dock open on desktop (persisted). Mobile uses a sheet instead. */
+  copilotOpen: boolean;
+  setCopilotOpen: (open: boolean) => void;
   setView: (view: DashboardView) => void;
   setDateMode: (mode: DateMode) => void;
   setCustomDate: (bound: 'from' | 'to', value: string) => void;
@@ -37,6 +40,8 @@ export const useDashboardStore = create<DashboardState>()(
       dateMode: 'full',
       customRange: { from: '', to: '' },
       monthFilter: null,
+      copilotOpen: true,
+      setCopilotOpen: (copilotOpen) => set({ copilotOpen }),
       setView: (view) => set({ view }),
       setDateMode: (dateMode) => set({ dateMode }),
       setCustomDate: (bound, value) =>
@@ -52,6 +57,7 @@ export const useDashboardStore = create<DashboardState>()(
         dateMode: state.dateMode,
         customRange: state.customRange,
         monthFilter: state.monthFilter,
+        copilotOpen: state.copilotOpen,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<DashboardState>;
@@ -61,6 +67,7 @@ export const useDashboardStore = create<DashboardState>()(
           dateMode: p.dateMode === 'custom' ? 'custom' : 'full',
           customRange: p.customRange ?? current.customRange,
           monthFilter: typeof p.monthFilter === 'string' ? p.monthFilter : null,
+          copilotOpen: p.copilotOpen !== false,
         };
       },
     },
