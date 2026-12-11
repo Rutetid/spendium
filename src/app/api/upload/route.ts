@@ -17,6 +17,32 @@ export const maxDuration = 60;
 
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
+/**
+ * The stages a client can show while an upload runs (NDJSON mode). Counts
+ * ride along where they're known, so the UI can say "41 matched your rules".
+ */
+export type UploadStage =
+  | { stage: 'reading' }
+  | { stage: 'matching'; total: number }
+  | { stage: 'categorizing'; total: number; matched: number }
+  | { stage: 'saving'; total: number };
+
+class UploadFailure extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * POST a statement PDF. Default response: one JSON body (unchanged contract).
+ * With `Accept: application/x-ndjson` the same pipeline streams one JSON line
+ * per stage, then `{ stage: 'done', result }` or `{ stage: 'error', status,
+ * error }`. The HTTP status is 200 once streaming starts; errors found before
+ * that (auth, bad form, size, not a PDF) still return their status code.
+ */
 export async function POST(req: Request) {
   const session = await auth.api.getSession({ headers: req.headers });
   if (!session) {
@@ -44,8 +70,8 @@ export async function POST(req: Request) {
     );
   }
 
-  // The upload lives only in memory for the lifetime of this request —
-  // it is never written to disk or any blob storage.
+  /**  The upload lives only in memory for the lifetime of this request 
+   *  it is never written to disk or any blob storage. */
   const bytes = new Uint8Array(await file.arrayBuffer());
   const head = Buffer.from(
     bytes.buffer,
@@ -59,18 +85,63 @@ export async function POST(req: Request) {
     );
   }
 
+  const userId = session.user.id;
+  const streaming = (req.headers.get('accept') ?? '').includes('application/x-ndjson');
+
+  if (!streaming) {
+    try {
+      return Response.json(await ingest(bytes, userId, () => {}));
+    } catch (error) {
+      const failure = asFailure(error);
+      return Response.json({ error: failure.message }, { status: failure.status });
+    }
+  }
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (line: object) => controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
+      try {
+        const result = await ingest(bytes, userId, send);
+        send({ stage: 'done', result });
+      } catch (error) {
+        const failure = asFailure(error);
+        send({ stage: 'error', status: failure.status, error: failure.message });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      'content-type': 'application/x-ndjson; charset=utf-8',
+      'cache-control': 'no-store',
+    },
+  });
+}
+
+function asFailure(error: unknown): UploadFailure {
+  if (error instanceof UploadFailure) return error;
+  console.error('[ingest] unexpected failure:', error);
+  return new UploadFailure('Something went wrong while processing this statement.', 500);
+}
+
+/** `emit` reports each stage. */
+async function ingest(
+  bytes: Uint8Array,
+  userId: string,
+  emit: (stage: UploadStage) => void,
+) {
+  emit({ stage: 'reading' });
   let extraction;
   try {
     extraction = await extractAndSanitize(bytes);
   } catch (error) {
     if (error instanceof IngestionError) {
-      return Response.json({ error: error.message }, { status: 422 });
+      throw new UploadFailure(error.message, 422);
     }
     console.error('[ingest] extraction failed:', error);
-    return Response.json(
-      { error: 'Something went wrong while reading this PDF.' },
-      { status: 500 },
-    );
+    throw new UploadFailure('Something went wrong while reading this PDF.', 500);
   }
 
   if (process.env.NODE_ENV !== 'production') {
@@ -86,41 +157,39 @@ export async function POST(req: Request) {
     parsed = parseStatement(extraction.text);
   } catch (error) {
     console.error('[ingest] parse failed:', error);
-    return Response.json(
-      { error: "We couldn't find any transactions in this statement." },
-      { status: 422 },
-    );
+    throw new UploadFailure("We couldn't find any transactions in this statement.", 422);
   }
 
+  emit({ stage: 'matching', total: parsed.transactions.length });
   const userRules = await db
     .select()
     .from(rules)
-    .where(eq(rules.userId, session.user.id));
+    .where(eq(rules.userId, userId));
   const matched = matchRules(parsed.transactions, userRules);
 
+  emit({
+    stage: 'categorizing',
+    total: matched.length,
+    matched: matched.filter((t) => t.category !== null).length,
+  });
   let categorized;
   try {
     categorized = await categorizeTransactions(matched);
   } catch (error) {
     console.error('[ingest] LLM categorization failed:', error);
-    return Response.json(
-      { error: 'Automatic categorization failed. Please try again.' },
-      { status: 502 },
-    );
+    throw new UploadFailure('Automatic categorization failed. Please try again.', 502);
   }
   if (categorized.some((t) => t.category === null)) {
     console.error('[ingest] categorization left null categories');
-    return Response.json(
-      { error: 'Automatic categorization failed. Please try again.' },
-      { status: 502 },
-    );
+    throw new UploadFailure('Automatic categorization failed. Please try again.', 502);
   }
 
+  emit({ stage: 'saving', total: categorized.length });
   const [row] = await db
     .insert(statements)
     .values({
       id: crypto.randomUUID(),
-      userId: session.user.id,
+      userId,
       rawText: extraction.text,
       rawTextExpiresAt: new Date(
         Date.now() + RAW_TEXT_TTL_DAYS * 24 * 60 * 60 * 1000,
@@ -129,10 +198,7 @@ export async function POST(req: Request) {
     .returning();
 
   if (!row) {
-    return Response.json(
-      { error: 'Failed to save the statement.' },
-      { status: 500 },
-    );
+    throw new UploadFailure('Failed to save the statement.', 500);
   }
 
   const inserted: Transaction[] =
@@ -144,7 +210,7 @@ export async function POST(req: Request) {
             categorized.map((t) => ({
               id: crypto.randomUUID(),
               statementId: row.id,
-              userId: session.user.id,
+              userId,
               date: t.date,
               particulars: t.particulars,
               amount: t.amount,
@@ -157,12 +223,12 @@ export async function POST(req: Request) {
           )
           .returning();
 
-  return Response.json({
+  return {
     id: row.id,
     uploadedAt: row.uploadedAt,
     rawTextExpiresAt: row.rawTextExpiresAt,
     totalPages: extraction.totalPages,
     text: extraction.text,
     transactions: inserted,
-  });
+  };
 }
