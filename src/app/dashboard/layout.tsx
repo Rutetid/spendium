@@ -1,8 +1,17 @@
+import { desc, eq } from 'drizzle-orm';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { Sidebar } from '@/components/sidebar';
+import { AppShell } from '@/components/shell/app-shell';
+import { StoreHydrator } from '@/components/store-hydrator';
+import { db } from '@/db';
+import { rules, transactions } from '@/db/schema';
 import { auth } from '@/lib/auth';
 
+/**
+ * Session guard + the single place the browser store is hydrated from
+ * Postgres. Every /dashboard/* route reads the same Zustand store, so moving
+ * between Overview, Transactions, Review and Rules never refetches.
+ */
 export default async function DashboardLayout({
   children,
 }: LayoutProps<'/dashboard'>) {
@@ -14,10 +23,19 @@ export default async function DashboardLayout({
     redirect('/sign-in');
   }
 
+  const [rows, userRules] = await Promise.all([
+    db
+      .select()
+      .from(transactions)
+      .where(eq(transactions.userId, session.user.id))
+      .orderBy(desc(transactions.date)),
+    db.select().from(rules).where(eq(rules.userId, session.user.id)),
+  ]);
+
   return (
-    <div className="min-h-screen">
-      <Sidebar email={session.user.email} />
-      <div className="pl-60">{children}</div>
-    </div>
+    <>
+      <StoreHydrator transactions={rows} rules={userRules} />
+      <AppShell email={session.user.email}>{children}</AppShell>
+    </>
   );
 }

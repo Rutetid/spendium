@@ -17,11 +17,9 @@ export function StoreHydrator({
   transactions: Transaction[];
   rules: Rule[];
 }) {
-  const setTransactions = useAppStore((state) => state.setTransactions);
-  const setRules = useAppStore((state) => state.setRules);
+  const hydrate = useAppStore((state) => state.hydrate);
   useEffect(() => {
-    setTransactions(transactions);
-    setRules(rules);
-  }, [transactions, rules, setTransactions, setRules]);
+    hydrate(transactions, rules);
+  }, [transactions, rules, hydrate]);
   return null;
 }
