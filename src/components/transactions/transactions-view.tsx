@@ -1,7 +1,7 @@
 'use client';
 
-import { ArrowDown, ArrowUp, ChevronDown, StickyNote, X } from 'lucide-react';
-import { useEffect, useMemo, useRef } from 'react';
+import { ArrowDown, ArrowUp, ChevronDown, StickyNote, Trash, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from 'cn';
 import { CategoryLabel } from '@/components/category-label';
 import { CategoryPicker } from '@/components/category-picker';
@@ -10,6 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useTransactionEdits } from '@/hooks/use-transaction-edits';
 import type { CategoryType } from '@/lib/categories';
 import { dateFilteredRows, matchedRulesFor } from '@/lib/dashboard';
+import { countLabel, deleteWithUndo } from '@/lib/delete-with-undo';
 import { formatDay } from '@/lib/format';
 import {
   collectTags,
@@ -22,9 +23,11 @@ import {
 import { useAppStore } from '@/store/use-app-store';
 import { effectiveDateRange, useDashboardStore } from '@/store/use-dashboard-store';
 import { useTableStore } from '@/store/use-table-store';
+import { ConfirmDelete } from './confirm-delete';
 import { RowDetail } from './row-detail';
 import { StatusMark } from './status-mark';
 import { Toolbar } from './toolbar';
+import { UploadsDialog } from './uploads-dialog';
 
 /**
  * The ledger. Rows come from the live store → date range → table filters →
@@ -68,7 +71,12 @@ export function TransactionsView() {
 
   return (
     <section aria-label="Transactions" className="space-y-4">
-      <Toolbar allTags={allTags} />
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <Toolbar allTags={allTags} />
+        </div>
+        <UploadsDialog />
+      </div>
       {pinned && <PinnedNotice count={rows.length} />}
 
       {rows.length === 0 ? (
@@ -437,6 +445,8 @@ function BulkBar({ ids, rows }: { ids: string[]; rows: TableRow[] }) {
     return rows.filter((row) => set.has(row.id) && row.isClarificationNeeded).map((row) => row.id);
   }, [ids, rows]);
   const n = ids.length;
+  const [confirming, setConfirming] = useState(false);
+  const remove = () => deleteWithUndo({ ids, title: `${countLabel(n)} deleted` });
 
   return (
     <div
@@ -493,6 +503,22 @@ function BulkBar({ ids, rows }: { ids: string[]; rows: TableRow[] }) {
             Mark reviewed
           </button>
         )}
+        <button
+          type="button"
+          onClick={() => (n === 1 ? remove() : setConfirming(true))}
+          className="pressable inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] text-muted-foreground transition-colors hover:bg-raised hover:text-negative"
+        >
+          <Trash className="size-3.5" strokeWidth={1.8} />
+          Delete
+        </button>
+        <ConfirmDelete
+          open={confirming}
+          onOpenChange={setConfirming}
+          title={`Delete ${countLabel(n)}?`}
+          description="They’re removed from every total and screen. You can undo for a few seconds afterwards."
+          confirmLabel={`Delete ${countLabel(n)}`}
+          onConfirm={remove}
+        />
         <button
           type="button"
           aria-label="Clear selection"

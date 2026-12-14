@@ -3,19 +3,11 @@
 import { MessageSquareText, Trash, X } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import type { Transaction } from '@/db/schema';
-import { useDeleteTransaction, useTransactionEdits } from '@/hooks/use-transaction-edits';
+import { useTransactionEdits } from '@/hooks/use-transaction-edits';
 import { askAboutRowPrompt } from '@/lib/copilot-prompts';
-import { formatFullDay, formatInr } from '@/lib/format';
+import { deleteWithUndo } from '@/lib/delete-with-undo';
+import { formatInr } from '@/lib/format';
 import { useChatStore } from '@/store/use-chat-store';
 
 /**
@@ -28,8 +20,6 @@ export function RowDetail({ txn }: { txn: Transaction }) {
   const setPendingPrompt = useChatStore((s) => s.setPendingPrompt);
   const [note, setNote] = useState(txn.userNotes ?? '');
   const [tagDraft, setTagDraft] = useState('');
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const del = useDeleteTransaction();
 
   const saveNote = () => {
     const next = note.trim();
@@ -132,7 +122,9 @@ export function RowDetail({ txn }: { txn: Transaction }) {
             variant="ghost"
             size="sm"
             className="text-muted-foreground hover:text-negative"
-            onClick={() => setConfirmDelete(true)}
+            onClick={() =>
+              deleteWithUndo({ ids: [txn.id], title: `${formatInr(txn.amount)} transaction deleted` })
+            }
           >
             <Trash strokeWidth={1.6} />
             Delete
@@ -140,27 +132,6 @@ export function RowDetail({ txn }: { txn: Transaction }) {
         </div>
       </div>
 
-      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <DialogContent showCloseButton={false}>
-          <DialogHeader>
-            <DialogTitle>Delete this transaction?</DialogTitle>
-            <DialogDescription>
-              {formatInr(txn.amount)} on {formatFullDay(txn.date)} is removed from
-              every total. This can&rsquo;t be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <DialogClose render={<Button variant="ghost" />}>Keep it</DialogClose>
-            <Button
-              variant="destructive"
-              disabled={del.isPending}
-              onClick={() => del.mutate(txn.id, { onSettled: () => setConfirmDelete(false) })}
-            >
-              {del.isPending ? 'Deleting…' : 'Delete transaction'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

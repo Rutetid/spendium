@@ -1,6 +1,12 @@
 import { create } from 'zustand';
 import type { Rule, Transaction } from '@/db/schema';
 
+/** A row taken out of the store, with where it was. */
+export interface RemovedRow {
+  index: number;
+  row: Transaction;
+}
+
 interface AppState {
   transactions: Transaction[];
   rules: Rule[];
@@ -19,6 +25,10 @@ interface AppState {
   addTransactions: (rows: Transaction[]) => void;
   updateTransaction: (id: string, patch: Partial<Transaction>) => void;
   removeTransaction: (id: string) => void;
+  /** Take rows out; returns them with their positions, for restoreTransactions. */
+  removeTransactions: (ids: Iterable<string>) => RemovedRow[];
+  /** Put removed rows back where they were (an undone delete). */
+  restoreTransactions: (removed: RemovedRow[]) => void;
   setRules: (rules: Rule[]) => void;
   addRule: (rule: Rule) => void;
   /** Insert or replace by id (a rule saved from Review may already exist). */
@@ -62,6 +72,29 @@ export const useAppStore = create<AppState>()((set) => ({
     set((state) => ({
       transactions: state.transactions.filter((txn) => txn.id !== id),
     })),
+  removeTransactions: (ids) => {
+    const drop = new Set(ids);
+    const removed: RemovedRow[] = [];
+    set((state) => {
+      const kept: Transaction[] = [];
+      state.transactions.forEach((row, index) => {
+        if (drop.has(row.id)) removed.push({ index, row });
+        else kept.push(row);
+      });
+      return { transactions: kept };
+    });
+    return removed;
+  },
+  restoreTransactions: (removed) =>
+    set((state) => {
+      const present = new Set(state.transactions.map((t) => t.id));
+      const next = [...state.transactions];
+      // Ascending original index: each insert lands where it used to be.
+      for (const { index, row } of [...removed].sort((a, b) => a.index - b.index)) {
+        if (!present.has(row.id)) next.splice(Math.min(index, next.length), 0, row);
+      }
+      return { transactions: next };
+    }),
   setRules: (rules) => set({ rules }),
   addRule: (rule) =>
     set((state) => ({ rules: [...state.rules, rule] })),

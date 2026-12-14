@@ -6,7 +6,13 @@ export const toastManager = Toast.createToastManager();
 
 export function notify(
   title: string,
-  options: { description?: string; undo?: () => void; tone?: 'error' } = {},
+  options: {
+    description?: string;
+    undo?: () => void;
+    tone?: 'error';
+    /** Runs when the toast goes for any reason (timeout, dismiss, Undo). */
+    onClose?: () => void;
+  } = {},
 ) {
   const id = toastManager.add({
     title,
@@ -14,12 +20,14 @@ export function notify(
     type: options.tone,
     priority: options.tone === 'error' ? 'high' : 'low',
     timeout: options.undo ? 8000 : 4000,
+    onClose: options.onClose,
     actionProps: options.undo
       ? {
           children: 'Undo',
           onClick: () => {
-            toastManager.close(id);
+            // Undo first, so an onClose that commits sees it was undone.
             options.undo?.();
+            toastManager.close(id);
           },
         }
       : undefined,

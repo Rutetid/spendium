@@ -76,23 +76,3 @@ export function useTransactionEdits() {
     onError: (error: Error) => notify(error.message, { tone: 'error' }),
   });
 }
-
-export function useDeleteTransaction() {
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await fetch('/api/transactions', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error ?? 'Could not delete the transaction.');
-      return id;
-    },
-    onSuccess: (id) => {
-      useAppStore.getState().removeTransaction(id);
-      notify('Transaction deleted');
-    },
-    onError: (error: Error) => notify(error.message, { tone: 'error' }),
-  });
-}
