@@ -14,6 +14,9 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/upload": [
       "./node_modules/.pnpm/pdfjs-dist@*/node_modules/pdfjs-dist/{cmaps,standard_fonts}/**/*",
+      // pdf-extract finds those folders via require.resolve('pdfjs-dist/package.json'),
+      // which the tracer can't see either.
+      "./node_modules/.pnpm/pdfjs-dist@*/node_modules/pdfjs-dist/package.json",
     ],
   },
 };
