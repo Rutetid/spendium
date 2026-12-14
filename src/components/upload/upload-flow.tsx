@@ -12,6 +12,7 @@ import { buildReviewQueue } from '@/lib/review-queue';
 import { notify } from '@/lib/toast';
 import {
   UploadError,
+  MAX_UPLOAD_LABEL,
   parseWarningText,
   uploadStatement,
   type UploadEvent,
@@ -180,7 +181,7 @@ function DropZone({ onFile }: { onFile: (file: File) => void }) {
           {dragging ? 'Drop to upload' : 'Drop your bank statement here'}
         </span>
         <span className="mt-1 text-[13px] text-muted-foreground">
-          or <span className="text-foreground underline decoration-border-strong underline-offset-4">choose a PDF</span>, up to 15 MB
+          or <span className="text-foreground underline decoration-border-strong underline-offset-4">choose a PDF</span>, up to {MAX_UPLOAD_LABEL}
         </span>
         <span className="mt-5 max-w-sm text-[12px] text-subtle">
           Read in memory and never stored. Personal details are removed before the text reaches the categoriser.

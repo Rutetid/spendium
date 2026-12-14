@@ -5,12 +5,12 @@ import { categorizeTransactions } from '@/lib/llm-categorize';
 import { matchRules } from '@/lib/match-rules';
 import { parseStatement, StatementLayoutError } from '@/lib/parse-statement';
 import { extractText, IngestionError, RAW_TEXT_TTL_DAYS } from '@/lib/pdf-extract';
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL } from '@/lib/upload-client';
 import { eq } from 'drizzle-orm';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
 /**
  * The stages a client can show while an upload runs (NDJSON mode). Counts
@@ -60,7 +60,7 @@ export async function POST(req: Request) {
   }
   if (file.size > MAX_UPLOAD_BYTES) {
     return Response.json(
-      { error: 'File is too large — statements should be under 15 MB.' },
+      { error: `File is too large — statements should be under ${MAX_UPLOAD_LABEL}.` },
       { status: 413 },
     );
   }

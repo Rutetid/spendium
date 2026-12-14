@@ -1,5 +1,13 @@
 import type { Transaction } from '@/db/schema';
 
+/**
+ * Largest statement accepted. Vercel refuses request bodies over 4.5 MB
+ * before the route runs, so the limit sits just under that; text-based
+ * statements are almost always well below 1 MB.
+ */
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+export const MAX_UPLOAD_LABEL = '4 MB';
+
 export interface UploadResult {
   id: string;
   uploadedAt: string;
@@ -92,6 +100,13 @@ export async function uploadStatement(
   file: File,
   onStage: (event: Exclude<UploadEvent, { stage: 'done' | 'error' }>) => void,
 ): Promise<UploadResult> {
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new UploadError(
+      `That file is over ${MAX_UPLOAD_LABEL}. Text-based statements are usually well under 1 MB, so this may be a scanned copy.`,
+      413,
+      null,
+    );
+  }
   const body = new FormData();
   body.append('file', file);
   const res = await fetch('/api/upload', {
