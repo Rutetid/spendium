@@ -37,9 +37,12 @@ export async function POST(req: Request) {
 
   const result = await db.transaction(async (tx) => {
     const existing = await tx.select().from(rules).where(eq(rules.userId, userId));
-    const plan = planRuleChange(existing, parsed.vendorPattern, parsed.category);
+    const plan = planRuleChange(existing, parsed.vendorPattern, parsed.category, parsed.direction);
 
-    let ruleId: string | null = existing.find((r) => r.vendorPattern === plan.vendorPattern)?.id ?? null;
+    let ruleId: string | null =
+      existing.find(
+        (r) => r.vendorPattern === plan.vendorPattern && r.direction === parsed.direction,
+      )?.id ?? null;
     if (plan.action === 'insert') {
       ruleId = crypto.randomUUID();
       await tx.insert(rules).values({
@@ -47,6 +50,8 @@ export async function POST(req: Request) {
         userId,
         vendorPattern: plan.vendorPattern,
         category: plan.category,
+        direction: parsed.direction,
+        mode: parsed.mode,
       });
     } else if (plan.action === 'append-alternate') {
       const current = existing.find((r) => r.id === plan.ruleId);
@@ -56,11 +61,15 @@ export async function POST(req: Request) {
         .where(and(eq(rules.id, plan.ruleId), eq(rules.userId, userId)));
     }
 
-    const owned = await tx
-      .select({ id: transactions.id, particulars: transactions.particulars })
-      .from(transactions)
-      .where(eq(transactions.userId, userId));
-    const ids = rowsMatchingPattern(owned, plan.vendorPattern).map((row) => row.id);
+    // An "always ask" rule only shapes future uploads: rows already sorted stay.
+    const owned =
+      parsed.mode === 'ask'
+        ? []
+        : await tx
+            .select({ id: transactions.id, particulars: transactions.particulars, type: transactions.type })
+            .from(transactions)
+            .where(eq(transactions.userId, userId));
+    const ids = rowsMatchingPattern(owned, plan.vendorPattern, parsed.direction).map((row) => row.id);
 
     const changed =
       ids.length === 0

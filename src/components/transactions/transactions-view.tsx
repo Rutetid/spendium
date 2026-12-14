@@ -7,7 +7,7 @@ import { CategoryLabel } from '@/components/category-label';
 import { CategoryPicker } from '@/components/category-picker';
 import { Money } from '@/components/money';
 import { Checkbox } from '@/components/ui/checkbox';
-import { useTransactionEdits } from '@/hooks/use-transaction-edits';
+import { settle, useTransactionEdits } from '@/hooks/use-transaction-edits';
 import type { CategoryType } from '@/lib/categories';
 import { dateFilteredRows, matchedRulesFor } from '@/lib/dashboard';
 import { countLabel, deleteWithUndo } from '@/lib/delete-with-undo';
@@ -25,6 +25,7 @@ import { effectiveDateRange, useDashboardStore } from '@/store/use-dashboard-sto
 import { useTableStore } from '@/store/use-table-store';
 import { ConfirmDelete } from './confirm-delete';
 import { RowDetail } from './row-detail';
+import { SettledChip } from './settlement-bits';
 import { StatusMark } from './status-mark';
 import { Toolbar } from './toolbar';
 import { UploadsDialog } from './uploads-dialog';
@@ -227,6 +228,7 @@ function DesktopRow({ row, ruleMatched }: { row: TableRow; ruleMatched: boolean 
               {row.userNotes && (
                 <StickyNote aria-label="Has a note" className="size-3 shrink-0 text-subtle" strokeWidth={1.8} />
               )}
+              {row.settlementId && <SettledChip />}
               {row.tags.slice(0, 2).map((tag) => (
                 <span
                   key={tag}
@@ -413,6 +415,7 @@ function MobileCard({ row, ruleMatched }: { row: TableRow; ruleMatched: boolean 
               <CategoryLabel category={row.category!} className="min-w-0" />
             )}
             {row.review === 'suggested' && <span className="text-subtle">· suggested</span>}
+            {row.settlementId && <SettledChip />}
           </span>
         </button>
         {(row.review !== 'applied' || ruleMatched) && (
@@ -446,6 +449,36 @@ function BulkBar({ ids, rows }: { ids: string[]; rows: TableRow[] }) {
   }, [ids, rows]);
   const n = ids.length;
   const [confirming, setConfirming] = useState(false);
+  const picked = useMemo(() => {
+    const set = new Set(ids);
+    return rows.filter((row) => set.has(row.id));
+  }, [ids, rows]);
+  // Settle: money in and money out, none already settled. Unsettle: any settled.
+  const canSettle =
+    picked.some((r) => r.type === 'credit') &&
+    picked.some((r) => r.type === 'debit') &&
+    picked.every((r) => !r.settlementId);
+  const settledPicked = picked.filter((r) => r.settlementId);
+  const unsettle = async () => {
+    const all = useAppStore.getState().transactions;
+    const bySettlement = new Map<string, string[]>();
+    for (const row of settledPicked) {
+      bySettlement.set(row.settlementId!, [...(bySettlement.get(row.settlementId!) ?? []), row.id]);
+    }
+    for (const [settlementId, removeIds] of bySettlement) {
+      const size = all.filter((r) => r.settlementId === settlementId).length;
+      // Leaving fewer than two rows (or one side empty) means no settlement left.
+      const rest = all.filter((r) => r.settlementId === settlementId && !removeIds.includes(r.id));
+      const viable = rest.some((r) => r.type === 'credit') && rest.some((r) => r.type === 'debit');
+      await settle(
+        viable && removeIds.length < size
+          ? { kind: 'update', settlementId, removeIds }
+          : { kind: 'dissolve', settlementId },
+        `${countLabel(removeIds.length)} unsettled`,
+      );
+    }
+    clearSelected();
+  };
   const remove = () => deleteWithUndo({ ids, title: `${countLabel(n)} deleted` });
 
   return (
@@ -501,6 +534,27 @@ function BulkBar({ ids, rows }: { ids: string[]; rows: TableRow[] }) {
             className="pressable h-8 rounded-md px-3 text-[13px] text-foreground transition-colors hover:bg-raised"
           >
             Mark reviewed
+          </button>
+        )}
+        {canSettle && (
+          <button
+            type="button"
+            title="Money that passed through you: counts as neither spending nor income"
+            onClick={() =>
+              settle({ kind: 'create', ids }, `${countLabel(n)} settled`).then(clearSelected)
+            }
+            className="pressable h-8 rounded-md px-3 text-[13px] text-foreground transition-colors hover:bg-raised"
+          >
+            Settle together
+          </button>
+        )}
+        {settledPicked.length > 0 && (
+          <button
+            type="button"
+            onClick={unsettle}
+            className="pressable h-8 rounded-md px-3 text-[13px] text-foreground transition-colors hover:bg-raised"
+          >
+            Unsettle
           </button>
         )}
         <button

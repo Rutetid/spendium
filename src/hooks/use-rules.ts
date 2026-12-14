@@ -88,6 +88,23 @@ export function useUpdateRule() {
   });
 }
 
+/** Change which way a rule applies (money in / out / both) or whether it
+ * only asks. Doesn't touch existing payments. */
+export function useRuleBehaviour() {
+  return useMutation({
+    mutationFn: async (vars: {
+      id: string;
+      direction?: 'any' | 'debit' | 'credit';
+      mode?: 'categorize' | 'ask';
+    }): Promise<{ rule: Rule }> => {
+      const { id, ...body } = vars;
+      return send(`/api/rules/${id}`, 'PATCH', body);
+    },
+    onSuccess: ({ rule }) => useAppStore.getState().upsertRule(rule),
+    onError: (error) => notify('Not saved', { description: error.message, tone: 'error' }),
+  });
+}
+
 export function useDeleteRule() {
   return useMutation({
     mutationFn: (id: string) => send(`/api/rules/${id}`, 'DELETE') as Promise<{ id: string }>,

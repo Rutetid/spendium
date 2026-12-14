@@ -5,16 +5,34 @@ import { ArrowRight, Check } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useOpenInLedger } from '@/components/overview/panel';
+import { SettleCard } from '@/components/review/settle-card';
 import { VendorCard, type Answer } from '@/components/review/vendor-card';
+import type { Transaction } from '@/db/schema';
+import { useTransactionEdits } from '@/hooks/use-transaction-edits';
+import { isSmallUpiDebit } from '@/lib/categories';
 import { buttonVariants } from '@/components/ui/button';
 import { formatInr } from '@/lib/format';
 import { DURATION_FAST, EASE } from '@/lib/motion';
+import { normalizeMatchKey } from '@/lib/parse-statement';
 import { buildReviewQueue, type VendorGroup } from '@/lib/review-queue';
+import { suggestSettlements } from '@/lib/settlements';
 import { useAppStore } from '@/store/use-app-store';
-import { useReviewStore } from '@/store/use-review-store';
+import { useReviewStore, useSettlementDismissals } from '@/store/use-review-store';
 import { Skeleton } from './screen-states';
 
 const SAVED_HOLD_MS = 1600;
+const MAX_SETTLE_CARDS = 5;
+
+/** Small UPI payments with no category at all (unmarked): the Daily Expenses sweep. */
+function dailyCandidates(rows: readonly Transaction[]): Transaction[] {
+  return rows.filter(
+    (row) =>
+      !row.settlementId &&
+      row.category !== 'Daily Expenses' &&
+      isSmallUpiDebit(row) &&
+      (row.category === null || row.category === 'Unknown'),
+  );
+}
 
 /**
  * Review: the questions Spendium can't answer alone, one card per vendor,
@@ -33,6 +51,27 @@ export function ReviewScreen() {
   const skip = useReviewStore((s) => s.skip);
   const unskipAll = useReviewStore((s) => s.unskipAll);
   const open = useOpenInLedger();
+  const dismissed = useSettlementDismissals((s) => s.dismissed);
+  const dismiss = useSettlementDismissals((s) => s.dismiss);
+
+  const byId = useMemo(() => new Map(transactions.map((row) => [row.id, row])), [transactions]);
+  const settleSuggestions = useMemo(() => {
+    // Credits from people with an "always ask" rule are the likeliest covers.
+    const askPatterns = rules
+      .filter((rule) => rule.mode === 'ask' && rule.direction !== 'debit')
+      .map((rule) => rule.vendorPattern);
+    const prefer = new Set(
+      transactions
+        .filter(
+          (row) =>
+            row.type === 'credit' &&
+            askPatterns.some((p) => normalizeMatchKey(row.particulars).includes(p)),
+        )
+        .map((row) => row.id),
+    );
+    return suggestSettlements(transactions, new Set(dismissed), prefer);
+  }, [transactions, rules, dismissed]);
+  const daily = useMemo(() => dailyCandidates(transactions), [transactions]);
 
   const queue = useMemo(() => buildReviewQueue(transactions, rules), [transactions, rules]);
   // Answered groups leave the queue as soon as the store updates; keep a
@@ -95,6 +134,24 @@ export function ReviewScreen() {
         ) : null}
       </header>
 
+      {settleSuggestions.length > 0 && (
+        <section className="mb-6" aria-label="Money that passed through you">
+          <h2 className="mb-2 text-[13px] text-muted-foreground">
+            Money that passed through you
+            <span className="ml-2 tabular-nums">{settleSuggestions.length}</span>
+          </h2>
+          <ol className="flex flex-col gap-3">
+            {settleSuggestions.slice(0, MAX_SETTLE_CARDS).map((suggestion) => (
+              <li key={suggestion.creditId}>
+                <SettleCard suggestion={suggestion} byId={byId} onDismiss={dismiss} />
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      {daily.length > 0 && <DailySweep rows={daily} />}
+
       {shown.length > 0 ? (
         <ol className="flex flex-col">
           <AnimatePresence initial={false}>
@@ -119,9 +176,9 @@ export function ReviewScreen() {
             ))}
           </AnimatePresence>
         </ol>
-      ) : (
+      ) : settleSuggestions.length === 0 && daily.length === 0 ? (
         <AllCaughtUp answered={finished} />
-      )}
+      ) : null}
 
       {(skippedHere > 0 || queue.overflow > 0) && (
         <p className="mt-1 mb-6 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted-foreground">
@@ -159,6 +216,48 @@ export function ReviewScreen() {
         </section>
       )}
     </div>
+  );
+}
+
+/** One tap for the pile of ₹20–₹100 UPI payments to strangers. */
+function DailySweep({ rows }: { rows: Transaction[] }) {
+  const edit = useTransactionEdits();
+  const open = useOpenInLedger();
+  const total = rows.reduce((sum, row) => sum + row.amount, 0);
+  return (
+    <section className="mb-6 rounded-lg border border-border bg-surface px-4 py-4 lg:px-5">
+      <h3 className="text-[14px] font-medium">
+        {rows.length} small UPI {rows.length === 1 ? 'payment' : 'payments'}
+        <span className="ml-2 font-normal text-muted-foreground tabular-nums">{formatInr(total)}</span>
+      </h3>
+      <p className="mt-1 max-w-xl text-[13px] text-muted-foreground">
+        Autos, snacks, odd errands: each to someone different, so no rule fits. File them under Daily Expenses and
+        they count as spending without needing you. You can still re-label any of them later, or ask the copilot
+        (&ldquo;payments under 40 on weekdays are transport&rdquo;).
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={edit.isPending}
+          onClick={() =>
+            edit.mutate({
+              body: { ids: rows.map((row) => row.id), category: 'Daily Expenses' },
+              message: `${rows.length} payments filed under Daily Expenses`,
+            })
+          }
+          className={`${buttonVariants({ variant: 'secondary' })} pressable border border-border-strong`}
+        >
+          File as Daily Expenses
+        </button>
+        <button
+          type="button"
+          onClick={() => open.ids(rows.map((row) => row.id), 'small UPI payments')}
+          className={`${buttonVariants({ variant: 'ghost' })} pressable text-muted-foreground`}
+        >
+          Look first
+        </button>
+      </div>
+    </section>
   );
 }
 

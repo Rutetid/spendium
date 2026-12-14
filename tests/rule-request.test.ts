@@ -7,7 +7,16 @@ test('parseRuleRequest: normalises the pattern like the matcher does', () => {
     ok: true,
     vendorPattern: 'kanishkas',
     category: 'Food & Grocery',
+    direction: 'any',
+    mode: 'categorize',
   });
+});
+
+test('parseRuleRequest: direction and ask mode', () => {
+  const parsed = parseRuleRequest({ vendorPattern: 'Dad Kumar', category: 'Income', direction: 'credit', mode: 'ask' });
+  assert.equal(parsed.ok && parsed.direction, 'credit');
+  assert.equal(parsed.ok && parsed.mode, 'ask');
+  assert.equal(parseRuleRequest({ vendorPattern: 'Zomato', category: 'Other', direction: 'up' }).ok, false);
 });
 
 test('parseRuleRequest: rejects short patterns, Unknown, unknown keys', () => {
@@ -27,8 +36,17 @@ test('rowsMatchingPattern: substring on the normalised bank text', () => {
   assert.deepEqual(rowsMatchingPattern(rows, 'kanishka').map((r) => r.id), ['a', 'b']);
 });
 
-test('parseRuleUpdate: a category, nothing else', () => {
+test('rowsMatchingPattern: a direction keeps only money moving that way', () => {
+  const rows = [
+    { id: 'a', particulars: 'UPI/RAVI KUMAR/x', type: 'debit' },
+    { id: 'b', particulars: 'UPI/RAVI KUMAR/y', type: 'credit' },
+  ];
+  assert.deepEqual(rowsMatchingPattern(rows, 'ravikumar', 'credit').map((r) => r.id), ['b']);
+});
+
+test('parseRuleUpdate: category, direction or mode; nothing else', () => {
   assert.deepEqual(parseRuleUpdate({ category: 'Transport' }), { ok: true, category: 'Transport' });
+  assert.deepEqual(parseRuleUpdate({ mode: 'ask' }), { ok: true, mode: 'ask' });
   assert.equal(parseRuleUpdate({ category: 'Unknown' }).ok, false);
   assert.equal(parseRuleUpdate({ category: 'Transport', vendorPattern: 'x' }).ok, false);
   assert.equal(parseRuleUpdate({}).ok, false);

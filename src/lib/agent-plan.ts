@@ -13,6 +13,8 @@ export interface RuleRecord {
   category: CategoryType;
   confidence: number;
   alternates: readonly string[];
+  direction?: 'any' | 'debit' | 'credit';
+  mode?: 'categorize' | 'ask';
 }
 
 /**
@@ -40,12 +42,16 @@ export function planRuleChange(
   existing: readonly RuleRecord[],
   rawPattern: string,
   category: CategoryType,
+  direction: 'any' | 'debit' | 'credit' = 'any',
 ): RuleChangePlan {
   const vendorPattern = normalizeMatchKey(rawPattern);
   if (vendorPattern.length === 0) {
     return { action: 'noop', reason: 'empty-pattern', vendorPattern, category };
   }
-  const rule = existing.find((r) => r.vendorPattern === vendorPattern);
+  // A pattern may hold one rule per direction (Dad: money in vs money out).
+  const rule = existing.find(
+    (r) => r.vendorPattern === vendorPattern && (r.direction ?? 'any') === direction,
+  );
   if (!rule) {
     return { action: 'insert', vendorPattern, category };
   }
@@ -67,6 +73,48 @@ export function planRuleChange(
     category,
     newAlternate: category,
   };
+}
+
+/** Filters for bulk_categorize: rows picked by shape, not by vendor name
+ * (a ₹25 auto ride is a different person every day). */
+export interface BulkFilters {
+  minAmount?: number;
+  maxAmount?: number;
+  type?: 'debit' | 'credit';
+  from?: string;
+  to?: string;
+  /** 0 = Sunday … 6 = Saturday. */
+  weekdays?: readonly number[];
+  /** Rows must currently be in one of these; null = no category yet. */
+  currentCategories?: readonly (CategoryType | null)[];
+  vendorText?: string;
+}
+
+/** By default bulk edits only touch rows nobody has decided on. */
+export const BULK_DEFAULT_CURRENT: readonly (CategoryType | null)[] = [
+  null,
+  'Unknown',
+  'Other',
+  'Daily Expenses',
+];
+
+export function selectForBulk<
+  T extends { date: string; amount: number; type: string; category: CategoryType | null; particulars: string },
+>(rows: readonly T[], f: BulkFilters): T[] {
+  const current = new Set(f.currentCategories ?? BULK_DEFAULT_CURRENT);
+  const vendor = f.vendorText ? normalizeMatchKey(f.vendorText) : '';
+  const weekdays = f.weekdays && f.weekdays.length > 0 ? new Set(f.weekdays) : null;
+  return rows.filter((row) => {
+    if (f.minAmount !== undefined && row.amount < f.minAmount) return false;
+    if (f.maxAmount !== undefined && row.amount > f.maxAmount) return false;
+    if (f.type && row.type !== f.type) return false;
+    if (f.from && row.date < f.from) return false;
+    if (f.to && row.date > f.to) return false;
+    if (weekdays && !weekdays.has(new Date(`${row.date}T00:00:00Z`).getUTCDay())) return false;
+    if (!current.has(row.category)) return false;
+    if (vendor && !normalizeMatchKey(row.particulars).includes(vendor)) return false;
+    return true;
+  });
 }
 
 export interface QueryFilters {
@@ -348,7 +396,10 @@ export function buildAgentSystemPrompt({
       : rules
           .map(
             (rule) =>
-              `- description contains "${rule.vendorPattern}" -> ${rule.category}` +
+              `- description contains "${rule.vendorPattern}"` +
+              (rule.direction && rule.direction !== 'any' ? ` (money ${rule.direction === 'credit' ? 'in' : 'out'} only)` : '') +
+              ` -> ${rule.category}` +
+              (rule.mode === 'ask' ? ' (always ask the user)' : '') +
               (rule.alternates.length > 0
                 ? ` (alternates: ${rule.alternates.join(', ')})`
                 : ''),
@@ -377,6 +428,8 @@ Tools:
 - query_transactions: fetch matching transactions plus code-computed sums. Applies the current query scope automatically; pass ignoreScope:true only to LOCATE a row the user references for a flag/mark action — never for spending totals. Use this for ANY number — never add or estimate amounts yourself.
 - set_scope: record scope changes ("exclude X", "also exclude Y", "only show Z", a date range) or reset it for a fresh topic. It does NOT touch the database.
 - flag_for_review: set the review flag on a single transaction.
+- bulk_categorize: set a category on EXISTING rows picked by shape (amount range, money in/out, dates, weekdays) rather than by vendor. For the many small payments to different people (autos, snacks): "payments under 40 on weekdays are transport" -> bulk_categorize with maxAmount 40, type debit, weekdays [1,2,3,4,5], category Transport. By default it only touches rows with no real category yet (none, Unknown, Other, Daily Expenses); never widen that unless the user asks.
+- settle_transactions: group money passed through the user so it counts as neither spending nor income (Dad sent 1500 that covered the pharmacy payments). Find the rows with query_transactions first, then pass their ids: at least one credit and one debit. Amounts need not match; the uncovered remainder still counts.
 
 How to act:
 - Scope rules: the structured scope above applies to every query_transactions call automatically. Decide by CUES in the user's message, not by whether the topic looks related to your last reply:
@@ -390,5 +443,7 @@ How to act:
 - Skip apply_bulk_edit ONLY when the user explicitly protects existing rows ("for future uploads only", "don't change the existing ones").
 - Questions ("how much", "show me", "what") -> query_transactions only; do not create rules.
 - If create_rule reports an existing rule with a different category, tell the user the new category was recorded as an alternate and future matches will be flagged for review. Never claim the original rule was replaced.
+- People who sometimes send income and sometimes pay the user back: create_rule takes direction ("credit" = money in, "debit" = money out) and mode "ask" (suggest the category but always flag the row for the user). "Dad's money in, always ask me" -> create_rule with direction credit, mode ask; no apply_bulk_edit.
+- Small everyday payments to individuals belong in Daily Expenses unless the user names something more specific.
 - Reply concisely with the exact counts/amounts the tools returned. Never invent figures. If a tool reports an error or zero matches, say so plainly.`;
 }

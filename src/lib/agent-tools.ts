@@ -2,12 +2,13 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { tool } from 'ai';
 import { z } from 'zod';
 import { db } from '@/db';
-import { rules, transactions, type Rule, type Transaction } from '@/db/schema';
+import { rules, settlements, transactions, type Rule, type Transaction } from '@/db/schema';
 import {
   applyScopeOperation,
   effectiveFilters,
   filterTransactions,
   planRuleChange,
+  selectForBulk,
   summarizeTransactions,
   type ChatFilterState,
   type ScopeOperation,
@@ -15,6 +16,7 @@ import {
 import { CATEGORIES, type CategoryType } from './categories';
 import { normalizeMatchKey } from './parse-statement';
 import { sanitizeForLlm } from './sanitize-for-llm';
+import { settlementProblem } from './settlement-request';
 
 export interface AgentToolContext {
   userId: string;
@@ -98,11 +100,19 @@ export function createAgentTools(ctx: AgentToolContext) {
         .max(3)
         .nullish()
         .describe('Optional short tags to remember with the rule.'),
+      direction: z
+        .enum(['any', 'debit', 'credit'])
+        .nullish()
+        .describe('credit = only money coming in, debit = only money going out; default any.'),
+      mode: z
+        .enum(['categorize', 'ask'])
+        .nullish()
+        .describe('ask = suggest the category but always flag the row for the user to decide.'),
     }),
-    execute: async ({ vendorPattern, category, tags }) =>
+    execute: async ({ vendorPattern, category, tags, direction, mode }) =>
       serialized(async () => {
         const existing = await loadUserRules(ctx.userId);
-        const plan = planRuleChange(existing, vendorPattern, category);
+        const plan = planRuleChange(existing, vendorPattern, category, direction ?? 'any');
 
         if (plan.action === 'insert') {
           const [row] = await db
@@ -113,6 +123,8 @@ export function createAgentTools(ctx: AgentToolContext) {
               vendorPattern: plan.vendorPattern,
               category: plan.category,
               tags: tags ?? [],
+              direction: direction ?? 'any',
+              mode: mode ?? 'categorize',
             })
             .returning();
           const tagNote =
@@ -175,6 +187,99 @@ export function createAgentTools(ctx: AgentToolContext) {
             ),
           );
         return `Updated ${matched.length} existing transaction(s) containing '${key}' to ${category}.`;
+      }),
+  });
+
+  const bulkCategorize = tool({
+    description:
+      'Set a category on EXISTING transactions picked by shape, not vendor: amount range, money in/out, date range, weekdays. For small payments to different people (autos, snacks). Only touches rows with no real category yet (none, Unknown, Other, Daily Expenses) unless currentCategories says otherwise. Returns how many rows changed and their total.',
+    inputSchema: z.object({
+      category: categoryEnum,
+      minAmount: z.number().nonnegative().nullish(),
+      maxAmount: z.number().positive().nullish(),
+      type: z.enum(['debit', 'credit']).nullish(),
+      from: isoDate.nullish(),
+      to: isoDate.nullish(),
+      weekdays: jsonish(z.array(z.number().int().min(0).max(6)).max(7))
+        .nullish()
+        .describe('0 = Sunday … 6 = Saturday, a real JSON array.'),
+      currentCategories: jsonish(z.array(categoryEnum).min(1).max(14))
+        .nullish()
+        .describe('Only rows currently in these categories. Leave out for the default (uncategorized rows only).'),
+      vendorText: z.string().nullish().describe('Optional: description must contain this.'),
+    }),
+    execute: async (input) =>
+      serialized(async () => {
+        const rows = await loadScopeRows(ctx);
+        const picked = selectForBulk(rows, {
+          minAmount: input.minAmount ?? undefined,
+          maxAmount: input.maxAmount ?? undefined,
+          type: input.type ?? undefined,
+          from: input.from ?? undefined,
+          to: input.to ?? undefined,
+          weekdays: input.weekdays ?? undefined,
+          currentCategories: input.currentCategories ?? undefined,
+          vendorText: input.vendorText ?? undefined,
+        }).filter((row) => row.category !== input.category);
+        if (picked.length === 0) {
+          return 'No transactions in the current table match those filters (only rows without a real category are touched by default).';
+        }
+        await db
+          .update(transactions)
+          .set({ category: input.category, isClarificationNeeded: false })
+          .where(
+            and(
+              eq(transactions.userId, ctx.userId),
+              inArray(
+                transactions.id,
+                picked.map((row) => row.id),
+              ),
+            ),
+          );
+        const total = picked.reduce((sum, row) => sum + row.amount, 0);
+        return `Moved ${picked.length} transaction(s) totalling ${total.toFixed(2)} to ${input.category}.`;
+      }),
+  });
+
+  const settleTransactions = tool({
+    description:
+      'Group transactions into a settlement: money that passed through the user (a credit from someone and the payments it covered). Settled rows count as neither spending nor income; any uncovered remainder still counts. Needs ids from query_transactions, with at least one credit and one debit.',
+    inputSchema: z.object({
+      ids: jsonish(z.array(z.string().min(1)).min(2).max(50)).describe('Transaction ids, a real JSON array.'),
+      note: z.string().max(200).nullish().describe('Optional, e.g. "Dad, medicines".'),
+    }),
+    execute: async ({ ids, note }) =>
+      serialized(async () => {
+        const wanted = [...new Set(ids)];
+        const scope = new Set(ctx.scopeIds);
+        if (wanted.some((id) => !scope.has(id))) {
+          return 'Some of those transactions are not in the current table.';
+        }
+        const rows = await db
+          .select()
+          .from(transactions)
+          .where(and(eq(transactions.userId, ctx.userId), inArray(transactions.id, wanted)));
+        const problem = settlementProblem(rows, wanted.length);
+        if (problem) return `Not settled: ${problem}`;
+        const id = crypto.randomUUID();
+        await db.transaction(async (tx) => {
+          await tx.insert(settlements).values({ id, userId: ctx.userId, note: note ?? null });
+          await tx
+            .update(transactions)
+            .set({ settlementId: id })
+            .where(and(eq(transactions.userId, ctx.userId), inArray(transactions.id, wanted)));
+        });
+        const sum = (type: string) =>
+          rows.filter((r) => r.type === type).reduce((s, r) => s + r.amount, 0);
+        const credits = sum('credit');
+        const debits = sum('debit');
+        const rest =
+          credits === debits
+            ? 'They cancel out exactly.'
+            : credits > debits
+              ? `${(credits - debits).toFixed(2)} of the money in is left over and still counts.`
+              : `${(debits - credits).toFixed(2)} of the payments was not covered and still counts as spending.`;
+        return `Settled ${rows.length} transactions (${credits.toFixed(2)} in, ${debits.toFixed(2)} out). ${rest}`;
       }),
   });
 
@@ -269,6 +374,7 @@ export function createAgentTools(ctx: AgentToolContext) {
             category: row.category,
             tags: row.tags,
             isClarificationNeeded: row.isClarificationNeeded,
+            settled: row.settlementId !== null,
           })),
         });
       }),
@@ -304,6 +410,8 @@ export function createAgentTools(ctx: AgentToolContext) {
     set_scope: setScope,
     query_transactions: queryTransactions,
     flag_for_review: flagForReview,
+    bulk_categorize: bulkCategorize,
+    settle_transactions: settleTransactions,
   };
 }
 
@@ -313,4 +421,6 @@ export const AGENT_MUTATING_TOOLS = new Set([
   'create_rule',
   'apply_bulk_edit',
   'flag_for_review',
+  'bulk_categorize',
+  'settle_transactions',
 ]);

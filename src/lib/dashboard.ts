@@ -376,7 +376,7 @@ export function computeDailySpend(rows: readonly Transaction[]): DailySpend[] {
 }
 
 export function matchedRulesFor(
-  txn: Pick<Transaction, 'particulars'>,
+  txn: Pick<Transaction, 'particulars'> & { type?: Transaction['type'] },
   rules: readonly RuleRecord[],
 ): RuleRecord[] {
   const key = normalizeMatchKey(txn.particulars);
@@ -385,6 +385,8 @@ export function matchedRulesFor(
   for (const rule of rules) {
     if (rule.vendorPattern.length === 0 || seenIds.has(rule.id)) continue;
     seenIds.add(rule.id);
+    const direction = rule.direction ?? 'any';
+    if (txn.type && direction !== 'any' && direction !== txn.type) continue;
     if (key.includes(rule.vendorPattern)) matched.push(rule);
   }
   return matched;

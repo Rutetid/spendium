@@ -17,15 +17,28 @@ export const MIN_PATTERN_LENGTH = 3;
 
 const ANSWERABLE = CATEGORIES.filter((c) => c !== 'Unknown') as [CategoryType, ...CategoryType[]];
 
+const directionSchema = z.enum(['any', 'debit', 'credit']);
+const modeSchema = z.enum(['categorize', 'ask']);
+export type RuleDirection = z.infer<typeof directionSchema>;
+export type RuleMode = z.infer<typeof modeSchema>;
+
 const ruleSchema = z
   .object({
     vendorPattern: z.string().trim().min(1).max(80),
     category: z.enum(ANSWERABLE),
+    direction: directionSchema.optional(),
+    mode: modeSchema.optional(),
   })
   .strict();
 
 export type ParsedRuleRequest =
-  | { ok: true; vendorPattern: string; category: CategoryType }
+  | {
+      ok: true;
+      vendorPattern: string;
+      category: CategoryType;
+      direction: RuleDirection;
+      mode: RuleMode;
+    }
   | { ok: false; error: string };
 
 export function parseRuleRequest(body: unknown): ParsedRuleRequest {
@@ -40,27 +53,53 @@ export function parseRuleRequest(body: unknown): ParsedRuleRequest {
       error: `A vendor needs at least ${MIN_PATTERN_LENGTH} letters or digits to make a rule.`,
     };
   }
-  return { ok: true, vendorPattern, category: parsed.data.category };
+  return {
+    ok: true,
+    vendorPattern,
+    category: parsed.data.category,
+    direction: parsed.data.direction ?? 'any',
+    mode: parsed.data.mode ?? 'categorize',
+  };
 }
 
 /** Rows a rule pattern applies to: the matcher's own test (normalised bank
- * text contains the normalised pattern). */
-export function rowsMatchingPattern<T extends { particulars: string }>(
+ * text contains the normalised pattern, and the money moves the rule's way). */
+export function rowsMatchingPattern<T extends { particulars: string; type?: string }>(
   rows: readonly T[],
   vendorPattern: string,
+  direction: RuleDirection = 'any',
 ): T[] {
-  return rows.filter((row) => normalizeMatchKey(row.particulars).includes(vendorPattern));
+  return rows.filter(
+    (row) =>
+      normalizeMatchKey(row.particulars).includes(vendorPattern) &&
+      (direction === 'any' || row.type === direction),
+  );
 }
 
-const updateSchema = z.object({ category: z.enum(ANSWERABLE) }).strict();
+const updateSchema = z
+  .object({
+    category: z.enum(ANSWERABLE).optional(),
+    direction: directionSchema.optional(),
+    mode: modeSchema.optional(),
+  })
+  .strict()
+  .refine((u) => u.category || u.direction || u.mode, 'Nothing to update.');
 
-/** PATCH /api/rules/[id] payload: the rule's new category. */
+export type RuleUpdate = { category?: CategoryType; direction?: RuleDirection; mode?: RuleMode };
+
+/** PATCH /api/rules/[id] payload: any of the rule's category, direction, mode. */
 export function parseRuleUpdate(
   body: unknown,
-): { ok: true; category: CategoryType } | { ok: false; error: string } {
+): ({ ok: true } & RuleUpdate) | { ok: false; error: string } {
   const parsed = updateSchema.safeParse(body);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid update.' };
   }
-  return { ok: true, category: parsed.data.category };
+  const { category, direction, mode } = parsed.data;
+  return {
+    ok: true,
+    ...(category && { category }),
+    ...(direction && { direction }),
+    ...(mode && { mode }),
+  };
 }

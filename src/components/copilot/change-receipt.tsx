@@ -41,6 +41,8 @@ export function ChangeReceipt({
   }
   if (summary.flagged > 0) lines.push(<span key="f">Flagged {plural(summary.flagged, 'transaction', 'transactions')} for review</span>);
   if (summary.reviewed > 0) lines.push(<span key="r">Marked {plural(summary.reviewed, 'transaction', 'transactions')} as reviewed</span>);
+  if (summary.settled > 0) lines.push(<span key="s">Settled {plural(summary.settled, 'transaction', 'transactions')} (kept out of spending and income)</span>);
+  if (summary.unsettled > 0) lines.push(<span key="u">Took {plural(summary.unsettled, 'transaction', 'transactions')} out of a settlement</span>);
   if (summary.annotated > 0) lines.push(<span key="a">Updated notes or tags on {plural(summary.annotated, 'transaction', 'transactions')}</span>);
   for (const rule of receipt.rules) {
     lines.push(

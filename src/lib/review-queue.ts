@@ -1,7 +1,7 @@
 import type { Transaction } from '@/db/schema';
 import type { RuleRecord } from './agent-plan';
 import type { CategoryType } from './categories';
-import { reviewState, type ReviewState } from './dashboard';
+import { matchedRulesFor, reviewState, type ReviewState } from './dashboard';
 import { normalizeMatchKey } from './parse-statement';
 import { MIN_PATTERN_LENGTH } from './rule-request';
 import { prettyVendor } from './vendor';
@@ -61,7 +61,9 @@ export function buildReviewQueue(
     if (state === 'applied') continue;
     const vendor = prettyVendor(row.particulars);
     const pattern = normalizeMatchKey(vendor);
-    if (pattern.length < MIN_PATTERN_LENGTH) {
+    // "Always ask" rules mean one answer per payment, never a vendor-wide rule.
+    const asks = matchedRulesFor(row, rules).some((rule) => rule.mode === 'ask');
+    if (asks || pattern.length < MIN_PATTERN_LENGTH) {
       loose.push(row);
       continue;
     }

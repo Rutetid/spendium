@@ -11,6 +11,8 @@ import type { CategoryType } from '../../lib/categories';
 import { user } from './auth';
 
 export type TransactionType = 'debit' | 'credit';
+export type RuleDirection = 'any' | 'debit' | 'credit';
+export type RuleMode = 'categorize' | 'ask';
 
 export const statements = pgTable('statements', {
   id: text('id').primaryKey(),
@@ -25,6 +27,27 @@ export const statements = pgTable('statements', {
   }).notNull(),
   rawText: text('raw_text'),
 });
+
+/**
+ * Money passed through the user: a credit (Dad sends ₹900) and the debits it
+ * covered (₹900 to the pharmacy). Rows in a settlement count as neither
+ * spending nor income; any uncovered remainder still counts. See
+ * lib/settlements.
+ */
+export const settlements = pgTable(
+  'settlements',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index('settlements_user_id_idx').on(table.userId)],
+);
 
 export const transactions = pgTable(
   'transactions',
@@ -47,10 +70,14 @@ export const transactions = pgTable(
       .default(false),
     userNotes: text('user_notes'),
     sortOrder: doublePrecision('sort_order'),
+    settlementId: text('settlement_id').references(() => settlements.id, {
+      onDelete: 'set null',
+    }),
   },
   (table) => [
     index('transactions_user_id_date_idx').on(table.userId, table.date),
     index('transactions_statement_id_idx').on(table.statementId),
+    index('transactions_settlement_id_idx').on(table.settlementId),
   ],
 );
 
@@ -66,6 +93,10 @@ export const rules = pgTable(
     tags: text('tags').array().notNull().default([]),
     confidence: doublePrecision('confidence').notNull().default(1),
     alternates: text('alternates').array().notNull().default([]),
+    /** Which way the money moves for the rule to apply. */
+    direction: text('direction').$type<RuleDirection>().notNull().default('any'),
+    /** 'ask': suggest the category but always flag the row for the user. */
+    mode: text('mode').$type<RuleMode>().notNull().default('categorize'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -91,4 +122,5 @@ export type NewStatement = typeof statements.$inferInsert;
 export type Transaction = typeof transactions.$inferSelect;
 export type NewTransaction = typeof transactions.$inferInsert;
 export type Rule = typeof rules.$inferSelect;
+export type Settlement = typeof settlements.$inferSelect;
 export type NewRule = typeof rules.$inferInsert;

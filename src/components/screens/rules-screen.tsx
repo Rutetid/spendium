@@ -9,7 +9,7 @@ import { CategoryPicker } from '@/components/category-picker';
 import { useOpenInLedger } from '@/components/overview/panel';
 import { buttonVariants } from '@/components/ui/button';
 import type { Rule } from '@/db/schema';
-import { useDeleteRule, useUpdateRule } from '@/hooks/use-rules';
+import { useDeleteRule, useRuleBehaviour, useUpdateRule } from '@/hooks/use-rules';
 import type { CategoryType } from '@/lib/categories';
 import { matchedRulesFor } from '@/lib/dashboard';
 import { formatDay } from '@/lib/format';
@@ -180,6 +180,7 @@ function RuleRow({ rule, matchIds }: { rule: Rule; matchIds: string[] }) {
           <span aria-hidden>·</span>
           <span>Added {formatDay(new Date(rule.createdAt).toISOString().slice(0, 10))}</span>
         </p>
+        <RuleBehaviour rule={rule} />
       </div>
 
       <div className={cn('flex flex-wrap items-center gap-1.5 sm:justify-end', !disputed && 'max-sm:-ml-2.5')}>
@@ -220,6 +221,60 @@ function RuleRow({ rule, matchIds }: { rule: Rule; matchIds: string[] }) {
           }
         />
       </div>
+    </div>
+  );
+}
+
+const DIRECTIONS = [
+  { value: 'any', label: 'In & out' },
+  { value: 'credit', label: 'Money in' },
+  { value: 'debit', label: 'Money out' },
+] as const;
+
+/**
+ * Which payments a rule covers and whether it decides or asks. For people
+ * whose money means different things: "Dad, money in: always ask me".
+ */
+function RuleBehaviour({ rule }: { rule: Rule }) {
+  const change = useRuleBehaviour();
+  const asks = rule.mode === 'ask';
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <select
+        aria-label={`Which payments “${rule.vendorPattern}” applies to`}
+        value={rule.direction}
+        disabled={change.isPending}
+        onChange={(e) =>
+          change.mutate({ id: rule.id, direction: e.target.value as Rule['direction'] })
+        }
+        className="h-7 rounded-md border border-border bg-surface px-2 text-[12px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40"
+      >
+        {DIRECTIONS.map((d) => (
+          <option key={d.value} value={d.value}>
+            {d.label}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={asks}
+        disabled={change.isPending}
+        onClick={() => change.mutate({ id: rule.id, mode: asks ? 'categorize' : 'ask' })}
+        title="Suggest the category but put every payment in Review for you to decide"
+        className={cn(
+          'pressable inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[12px] transition-colors',
+          asks
+            ? 'border-accent/40 bg-accent-soft text-accent'
+            : 'border-border bg-surface text-muted-foreground hover:text-foreground',
+        )}
+      >
+        <span
+          aria-hidden
+          className={cn('size-1.5 rounded-full', asks ? 'bg-accent' : 'bg-border-strong')}
+        />
+        Always ask me
+      </button>
     </div>
   );
 }

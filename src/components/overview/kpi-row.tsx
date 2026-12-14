@@ -18,12 +18,14 @@ import {
   percentChange,
 } from '@/lib/dashboard';
 import { formatInr, formatNumber } from '@/lib/format';
+import { countedRows } from '@/lib/settlements';
 import { DURATION_BASE, EASE } from '@/lib/motion';
 import { useAppStore } from '@/store/use-app-store';
 import {
   effectiveDateRange,
   useDashboardStore,
   useDateFilteredRows,
+  useSettledSpend,
 } from '@/store/use-dashboard-store';
 import { useTableStore } from '@/store/use-table-store';
 
@@ -41,13 +43,14 @@ export function KpiRow() {
   const monthFilter = useDashboardStore((s) => s.monthFilter);
 
   const k = useMemo(() => computeKpis(rows), [rows]);
+  const settled = useSettledSpend();
 
   // "vs previous" only when a range is picked and the data covers the
   // whole window before it.
   const prevSpent = useMemo(() => {
     const range = effectiveDateRange({ dateMode, customRange }, monthFilter);
     const prev = comparableRange(range, transactions);
-    return prev ? computeKpis(dateFilteredRows(transactions, prev)).spent : null;
+    return prev ? computeKpis(dateFilteredRows(countedRows(transactions), prev)).spent : null;
   }, [transactions, dateMode, customRange, monthFilter]);
   const spentChange = prevSpent === null ? null : percentChange(k.spent, prevSpent);
 
@@ -89,6 +92,7 @@ export function KpiRow() {
         neutralOut={k.neutralOut}
         neutralIn={k.neutralIn}
         neutralCount={k.neutralCount}
+        settled={settled}
         unclassifiedIn={k.unclassifiedIn}
         unclassifiedCount={k.unclassifiedCount}
         rows={rows}
@@ -145,6 +149,7 @@ function KeptAside({
   neutralOut,
   neutralIn,
   neutralCount,
+  settled,
   unclassifiedIn,
   unclassifiedCount,
   rows,
@@ -152,13 +157,14 @@ function KeptAside({
   neutralOut: number;
   neutralIn: number;
   neutralCount: number;
+  settled: number;
   unclassifiedIn: number;
   unclassifiedCount: number;
   rows: ReturnType<typeof useDateFilteredRows>;
 }) {
   const router = useRouter();
   const pinIds = useTableStore((s) => s.pinIds);
-  if (neutralCount === 0 && unclassifiedCount === 0) return null;
+  if (neutralCount === 0 && unclassifiedCount === 0 && settled === 0) return null;
 
   const sortUnclassified = () => {
     pinIds(
@@ -177,6 +183,7 @@ function KeptAside({
           {plural(neutralCount, 'transfer')})
         </span>
       )}
+      {settled > 0 && <span>{compact(settled)} spent on others&rsquo; behalf, settled</span>}
       {unclassifiedCount > 0 && (
         <button
           type="button"

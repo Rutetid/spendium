@@ -7,6 +7,10 @@ export interface MatchRule {
   category: CategoryType;
   confidence: number;
   alternates: readonly string[];
+  /** Only money out ('debit') or in ('credit'); default both. */
+  direction?: 'any' | 'debit' | 'credit';
+  /** 'ask': suggest the category but always flag the row for the user. */
+  mode?: 'categorize' | 'ask';
 }
 
 export type MatchedTransaction = Omit<ParsedTransaction, 'category'> & {
@@ -26,8 +30,10 @@ export function matchRules(
   }
 
   return transactions.map((txn) => {
-    const matched = activeRules.filter((rule) =>
-      txn.matchKey.includes(rule.vendorPattern),
+    const matched = activeRules.filter(
+      (rule) =>
+        txn.matchKey.includes(rule.vendorPattern) &&
+        (!rule.direction || rule.direction === 'any' || rule.direction === txn.type),
     );
 
     if (matched.length === 0) {
@@ -42,7 +48,7 @@ export function matchRules(
       return {
         ...txn,
         category: rule.category,
-        isClarificationNeeded: !consistent,
+        isClarificationNeeded: !consistent || rule.mode === 'ask',
       };
     }
 

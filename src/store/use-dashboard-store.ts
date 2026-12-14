@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Transaction } from '@/db/schema';
@@ -5,6 +6,7 @@ import {
   dateFilteredRows,
   type DateRange,
 } from '@/lib/dashboard';
+import { countedRows, settledSpend } from '@/lib/settlements';
 import { useAppStore } from './use-app-store';
 
 export type DashboardView = 'all' | 'review';
@@ -100,14 +102,37 @@ export function effectiveDateRange(
   return null;
 }
 
-/** Store rows narrowed to the active date range — what hero/charts/table
- * read. Subscribes to BOTH stores so a chat correction (app store) or a date
- * change (dashboard store) re-renders live, no reload. */
-export function useDateFilteredRows(): Transaction[] {
-  const transactions = useAppStore((state) => state.transactions);
+function useActiveRange(): DateRange | null {
   const dateMode = useDashboardStore((state) => state.dateMode);
   const customRange = useDashboardStore((state) => state.customRange);
   const monthFilter = useDashboardStore((state) => state.monthFilter);
-  const range = effectiveDateRange({ dateMode, customRange }, monthFilter);
-  return dateFilteredRows(transactions, range);
+  return effectiveDateRange({ dateMode, customRange }, monthFilter);
+}
+
+/** Store rows narrowed to the active date range, as the totals count them:
+ * settled rows (money passed through you) drop out or keep only their
+ * uncovered part. What the overview's figures and charts read. Subscribes
+ * to BOTH stores so a chat correction (app store) or a date change
+ * (dashboard store) re-renders live, no reload. */
+export function useDateFilteredRows(): Transaction[] {
+  const transactions = useAppStore((state) => state.transactions);
+  const range = useActiveRange();
+  const counted = useMemo(() => countedRows(transactions), [transactions]);
+  return dateFilteredRows(counted, range);
+}
+
+/** Spending in the active range that someone else covered (settlements). */
+export function useSettledSpend(): number {
+  const transactions = useAppStore((state) => state.transactions);
+  const range = useActiveRange();
+  const from = range?.from;
+  const to = range?.to;
+  return useMemo(
+    () =>
+      settledSpend(
+        dateFilteredRows(transactions, from && to ? { from, to } : null),
+        transactions,
+      ),
+    [transactions, from, to],
+  );
 }

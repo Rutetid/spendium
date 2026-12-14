@@ -9,6 +9,7 @@ import { askAboutRowPrompt } from '@/lib/copilot-prompts';
 import { deleteWithUndo } from '@/lib/delete-with-undo';
 import { formatInr } from '@/lib/format';
 import { useChatStore } from '@/store/use-chat-store';
+import { SettlementDetail } from './settlement-bits';
 
 /**
  * The expanded half of a row: the full bank narration (raw, never
@@ -108,6 +109,7 @@ export function RowDetail({ txn }: { txn: Transaction }) {
             />
           </div>
         </Field>
+        <SettlementDetail txn={txn} />
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"

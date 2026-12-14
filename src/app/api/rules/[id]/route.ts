@@ -33,22 +33,31 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/rules/[id]'>) 
   const result = await db.transaction(async (tx) => {
     const [rule] = await tx
       .update(rules)
-      .set({ category: parsed.category, alternates: [] })
+      .set({
+        ...(parsed.category && { category: parsed.category, alternates: [] }),
+        ...(parsed.direction && { direction: parsed.direction }),
+        ...(parsed.mode && { mode: parsed.mode }),
+      })
       .where(and(eq(rules.id, id), eq(rules.userId, userId)))
       .returning();
     if (!rule) return null;
 
-    const owned = await tx
-      .select({ id: transactions.id, particulars: transactions.particulars })
-      .from(transactions)
-      .where(eq(transactions.userId, userId));
-    const ids = rowsMatchingPattern(owned, rule.vendorPattern).map((row) => row.id);
+    // A new category is applied to the rows the rule covers, unless the rule
+    // only asks (then the user decides row by row).
+    const apply = parsed.category && rule.mode === 'categorize';
+    const owned = apply
+      ? await tx
+          .select({ id: transactions.id, particulars: transactions.particulars, type: transactions.type })
+          .from(transactions)
+          .where(eq(transactions.userId, userId))
+      : [];
+    const ids = rowsMatchingPattern(owned, rule.vendorPattern, rule.direction).map((row) => row.id);
     const changed =
       ids.length === 0
         ? []
         : await tx
             .update(transactions)
-            .set({ category: parsed.category, isClarificationNeeded: false })
+            .set({ category: rule.category, isClarificationNeeded: false })
             .where(and(inArray(transactions.id, ids), eq(transactions.userId, userId)))
             .returning();
     return { rule, transactions: changed };
