@@ -1,7 +1,7 @@
 import { db } from '@/db';
 import { rules, statements, transactions, type Transaction } from '@/db/schema';
 import { auth } from '@/lib/auth';
-import { categorizeTransactions } from '@/lib/llm-categorize';
+import { categorizeTransactions, fillDailyExpenses } from '@/lib/llm-categorize';
 import { matchRules } from '@/lib/match-rules';
 import { parseStatement, StatementLayoutError } from '@/lib/parse-statement';
 import { extractText, IngestionError, RAW_TEXT_TTL_DAYS } from '@/lib/pdf-extract';
@@ -188,6 +188,7 @@ async function ingest(
     console.error('[ingest] LLM categorization failed:', error);
     throw new UploadFailure('Automatic categorization failed. Please try again.', 502);
   }
+  categorized = fillDailyExpenses(matched, categorized);
   if (categorized.some((t) => t.category === null)) {
     console.error('[ingest] categorization left null categories');
     throw new UploadFailure('Automatic categorization failed. Please try again.', 502);

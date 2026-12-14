@@ -68,11 +68,13 @@ test('buildLlmPayload: only null-category rows, in order, sanitized, sequentiall
     i: 0,
     description: 'IMPSAB/ /GrowwInvest Tech P/', // phone 9876543210 + ref stripped
     type: 'debit',
+    amount: needsLlmA.amount,
   });
   assert.deepEqual(payload[1], {
     i: 1,
     description: 'UPIAR/9/DR/Blinkit', // full narration kept (no PII in it)
     type: 'credit',
+    amount: needsLlmB.amount,
   });
 });
 
@@ -157,7 +159,9 @@ test('buildPrompt: includes fixed category list, batch size, few-shot placeholde
   assert.match(prompt, /"high" \| "medium" \| "low"/);
   assert.match(prompt, /PLACEHOLDER/);
   assert.match(prompt, /GROWW -> Trading & Investments/);
-  assert.match(prompt, /0\. \[credit\] UPIAR\/9\/DR\/Blinkit/);
+  assert.match(prompt, new RegExp(`0\\. \\[credit ₹${needsLlmB.amount.toFixed(2)}\\] UPIAR/9/DR/Blinkit`));
+  assert.match(prompt, /answer "Unknown" with confidence "low"/);
+  assert.match(prompt, /Daily Expenses: everyday payments to individuals/);
   // Raw PII never appears in the prompt text.
   assert.doesNotMatch(prompt, /@\S+/);
   assert.doesNotMatch(prompt, /\d{9,}/);

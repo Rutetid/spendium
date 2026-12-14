@@ -1,5 +1,6 @@
 export type CategoryType =
   | 'Food & Grocery'
+  | 'Daily Expenses'
   | 'Clothing & Apparel'
   | 'General Shopping & Electronics'
   | 'Travel & Trips'
@@ -16,6 +17,7 @@ export type CategoryType =
 
 export const CATEGORIES: CategoryType[] = [
   'Food & Grocery',
+  'Daily Expenses',
   'Clothing & Apparel',
   'General Shopping & Electronics',
   'Travel & Trips',
@@ -54,6 +56,7 @@ export const CATEGORY_PALETTE: CategoryVisual[] = [
  * beyond the 8-swatch palette used on kitchen-sink). */
 export const CATEGORY_COLORS: Record<CategoryType, string> = {
   'Food & Grocery': '#e0925a',
+  'Daily Expenses': '#c9a27a',
   'Clothing & Apparel': '#cc78a6',
   'General Shopping & Electronics': '#cc78a6',
   'Travel & Trips': '#4fa3a5',
@@ -68,3 +71,17 @@ export const CATEGORY_COLORS: Record<CategoryType, string> = {
   Other: '#a8a29e',
   Unknown: '#78716c',
 };
+
+/**
+ * Small UPI payments at or under this amount that nothing else could place
+ * (autos, snacks, odd errands, each to a different person) go to Daily
+ * Expenses automatically instead of piling up as unclassified.
+ */
+export const DAILY_EXPENSE_MAX = 100;
+
+const UPI_RE = /^(?:[A-Za-z]{2,5}:)?UPI/i;
+
+/** A small UPI payment out: the shape Daily Expenses is for. */
+export function isSmallUpiDebit(row: { type: string; amount: number; particulars: string }): boolean {
+  return row.type === 'debit' && row.amount <= DAILY_EXPENSE_MAX && UPI_RE.test(row.particulars.trim());
+}

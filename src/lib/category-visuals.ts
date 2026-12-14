@@ -1,6 +1,7 @@
 import {
   ArrowDownLeft,
   Bus,
+  Coffee,
   CircleQuestionMark,
   Landmark,
   Pill,
@@ -21,6 +22,7 @@ import type { CategoryType } from './categories';
  * pickers and lists where a shape helps scanning; color never travels alone. */
 export const CATEGORY_ICONS: Record<CategoryType, LucideIcon> = {
   'Food & Grocery': ShoppingBasket,
+  'Daily Expenses': Coffee,
   'Clothing & Apparel': Shirt,
   'General Shopping & Electronics': ShoppingBag,
   'Travel & Trips': Plane,

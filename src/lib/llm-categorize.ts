@@ -1,6 +1,6 @@
 import { NoObjectGeneratedError, Output, generateText } from 'ai';
 import { z } from 'zod';
-import { CATEGORIES, type CategoryType } from './categories';
+import { CATEGORIES, isSmallUpiDebit, type CategoryType } from './categories';
 import { hasLlmProviders, withLlmFallback } from './llm-provider';
 import type { MatchedTransaction } from './match-rules';
 import { sanitizeForLlm } from './sanitize-for-llm';
@@ -27,6 +27,9 @@ export interface LlmPayloadRow {
   i: number;
   description: string;
   type: 'debit' | 'credit';
+  /** Size is a strong clue (₹30 to a person is a snack or an auto, ₹8,000 is
+   * rent or a transfer) and identifies no one, so it goes along. */
+  amount: number;
 }
 
 /**
@@ -44,6 +47,7 @@ export function buildLlmPayload(
       i,
       description: sanitizeForLlm(txn) || '(no description available)',
       type: txn.type,
+      amount: txn.amount,
     }));
 }
 
@@ -154,12 +158,18 @@ const FEW_SHOT_EXAMPLES = [
 
 export function buildPrompt(payload: readonly LlmPayloadRow[]): string {
   const list = payload
-    .map((row) => `${row.i}. [${row.type}] ${row.description}`)
+    .map((row) => `${row.i}. [${row.type} ₹${row.amount.toFixed(2)}] ${row.description}`)
     .join('\n');
   return `Categorize bank transactions into exactly one category from this fixed list:
 ${CATEGORIES.join(', ')}
 
 Output format: a JSON object {"elements": [...]} containing exactly ${payload.length} elements, one per input transaction, in the same order (element i corresponds to transaction i). Each element must be {"category": "<one category from the list>", "tags": ["short", "labels"], "confidence": "high" | "medium" | "low"}.
+
+Use the amount as a clue: a small payment to a person is usually food, transport or a daily purchase; a large one is more likely rent, a transfer or an investment.
+
+Daily Expenses: everyday payments to individuals (an auto, a snack, a street vendor), typically up to a few hundred rupees. Prefer a specific category (Transport, Food & Grocery…) whenever the description tells you one.
+
+When a payment goes to an individual, is larger than an everyday spend, and you can't tell what it was for, answer "Unknown" with confidence "low". Don't guess.
 
 Confidence: "high" when the description clearly implies the category; "medium" when the merchant is recognizable but the category is only likely; "low" when you are guessing — unknown merchant or ambiguous wording.
 
@@ -274,4 +284,27 @@ export async function categorizeTransactions(
     throw err;
   }
   return merged;
+}
+
+/** Unmarked: the categoriser gave no category (a low-confidence guess lands as Unknown). */
+const DAILY_ELIGIBLE = new Set<CategoryType | null>([null, 'Unknown']);
+
+/**
+ * Small UPI payments nothing could place (a ₹25 auto, a ₹40 snack, each to a
+ * different person) go to Daily Expenses instead of piling up unclassified.
+ * Only unmarked rows: anything a rule or the categoriser placed keeps its category.
+ *
+ * `beforeLlm` is the rule-matching output (category null = no rule matched);
+ * `after` is the same rows once categorised, in the same order.
+ */
+export function fillDailyExpenses(
+  beforeLlm: readonly MatchedTransaction[],
+  after: readonly MatchedTransaction[],
+): MatchedTransaction[] {
+  return after.map((txn, i) => {
+    const ruled = beforeLlm[i]?.category !== null;
+    if (ruled || !isSmallUpiDebit(txn)) return txn;
+    if (!DAILY_ELIGIBLE.has(txn.category)) return txn;
+    return { ...txn, category: 'Daily Expenses', isClarificationNeeded: false };
+  });
 }
