@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { test } from 'node:test';
 import {
   applyScopeOperation,
@@ -15,7 +13,7 @@ import {
   type RuleRecord,
   type SummaryRow,
 } from '../src/lib/agent-plan';
-import { parseStatement } from '../src/lib/parse-statement';
+import { parseUnionFixture } from './helpers/union-fixture';
 
 function rule(overrides: Partial<RuleRecord>): RuleRecord {
   return {
@@ -122,12 +120,7 @@ test('filterTransactions: category, inclusive date bounds, needsReview', () => {
 });
 
 test('filterTransactions: vendor pattern uses normalizeMatchKey containment on real narration', () => {
-  const parsed = parseStatement(
-    readFileSync(
-      path.join(__dirname, 'fixtures', 'union-bank-75.txt'),
-      'utf8',
-    ),
-  );
+  const parsed = parseUnionFixture();
   const rows: SummaryRow[] = parsed.transactions.map((txn, i) => ({
     id: String(i),
     date: txn.date,

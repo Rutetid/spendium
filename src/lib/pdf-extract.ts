@@ -1,6 +1,9 @@
 import path from 'node:path';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import * as pdfjsWorkerModule from 'pdfjs-dist/legacy/build/pdf.worker.mjs';
+import type { PdfDocumentText, PdfLine, PdfPage, PdfTextItem } from './pdf-text';
+
+export type { PdfDocumentText } from './pdf-text';
 
 // Turbopack statically rewrites `createRequire(...).resolve("pkg")` into a
 // module id (a number), breaking path.dirname. Obtain createRequire through
@@ -43,40 +46,42 @@ const PDFJS_ROOT = path.dirname(require_.resolve('pdfjs-dist/package.json'));
 const STANDARD_FONT_DATA_URL = `${path.join(PDFJS_ROOT, 'standard_fonts')}${path.sep}`;
 const CMAP_URL = `${path.join(PDFJS_ROOT, 'cmaps')}${path.sep}`;
 
-/**
- * Fraction of page-1 height (measured from the top) whose text is dropped.
- * Bank statements put name/address/IFSC/branch in this region. Tunable —
- * calibrate against real statement formats.
- */
-export const PAGE1_HEADER_STRIP_FRACTION = 0.35;
-
 /** Max baseline-Y distance (PDF points) for items to count as the same line. */
 export const LINE_Y_TOLERANCE_PT = 3;
 
 /** Below this many non-whitespace chars, treat the PDF as image-only. */
-export const MIN_SANITIZED_CHARS = 50;
+export const MIN_TEXT_CHARS = 50;
 
 /** Lifetime of rawText on a statements row. */
 export const RAW_TEXT_TTL_DAYS = 14;
 
 export class IngestionError extends Error {}
 
-interface PositionedItem {
-  str: string;
-  x: number;
+interface PositionedItem extends PdfTextItem {
   y: number;
-  width: number;
 }
 
-export interface SanitizedExtraction {
-  text: string;
-  totalPages: number;
-  pageCharCounts: number[];
-  /** Items dropped from the page-1 header region (for the dev log). */
-  stripped: { itemCount: number; sample: string };
+/**
+ * Some PDFs draw a whole table row as one text run, padding the columns
+ * with spaces. Split such runs at every 2+ space gap, placing each piece by
+ * its share of the run's width, so each column's text gets its own item.
+ */
+function splitAtWideSpaces(item: PositionedItem): PositionedItem[] {
+  if (!/\S\s{2,}\S/.test(item.str)) return [item];
+  const charWidth = item.width / item.str.length;
+  const pieces: PositionedItem[] = [];
+  for (const m of item.str.matchAll(/\S+(?:\s\S+)*/g)) {
+    pieces.push({
+      ...item,
+      str: m[0],
+      x: item.x + (m.index ?? 0) * charWidth,
+      width: m[0].length * charWidth,
+    });
+  }
+  return pieces;
 }
 
-function groupIntoLines(items: PositionedItem[]): string[] {
+function groupIntoLines(items: PositionedItem[], pageHeight: number): PdfLine[] {
   const sorted = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
   const lines: { anchorY: number; items: PositionedItem[] }[] = [];
 
@@ -89,20 +94,12 @@ function groupIntoLines(items: PositionedItem[]): string[] {
     }
   }
 
-  return lines.map(({ items: lineItems }) => {
-    const byX = [...lineItems].sort((a, b) => a.x - b.x);
-    let text = '';
-    let prevEnd: number | null = null;
-    for (const item of byX) {
-      if (prevEnd !== null) {
-        const gap = item.x - prevEnd;
-        text += gap > 1 ? ' ' : '';
-      }
-      text += item.str;
-      prevEnd = item.x + item.width;
-    }
-    return text.replace(/ {2,}/g, ' ').trimEnd();
-  });
+  return lines.map(({ anchorY, items: lineItems }) => ({
+    top: pageHeight - anchorY,
+    items: [...lineItems]
+      .sort((a, b) => a.x - b.x)
+      .map(({ str, x, width, height }) => ({ str, x, width, height })),
+  }));
 }
 
 function toIngestionError(error: unknown): IngestionError {
@@ -117,9 +114,7 @@ function toIngestionError(error: unknown): IngestionError {
   );
 }
 
-export async function extractAndSanitize(
-  data: Uint8Array,
-): Promise<SanitizedExtraction> {
+export async function extractText(data: Uint8Array): Promise<PdfDocumentText> {
   const loadingTask = pdfjs.getDocument({
     data,
     standardFontDataUrl: STANDARD_FONT_DATA_URL,
@@ -138,42 +133,34 @@ export async function extractAndSanitize(
 
     const totalPages = pdf.numPages;
     const pageCharCounts: number[] = [];
-    const pageLines: string[][] = [];
-    const strippedItems: PositionedItem[] = [];
+    const pages: PdfPage[] = [];
 
     try {
       for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
         const page = await pdf.getPage(pageNum);
-        const { height } = page.getViewport({ scale: 1 });
+        const { width, height } = page.getViewport({ scale: 1 });
         const content = await page.getTextContent();
 
-        let items: PositionedItem[] = [];
+        const items: PositionedItem[] = [];
         for (const item of content.items) {
-          if ('str' in item && typeof item.str === 'string') {
-            items.push({
-              str: item.str,
-              x: item.transform[4],
-              y: item.transform[5],
-              width: item.width,
-            });
+          if ('str' in item && typeof item.str === 'string' && item.str.trim()) {
+            items.push(
+              ...splitAtWideSpaces({
+                str: item.str,
+                x: item.transform[4],
+                y: item.transform[5],
+                width: item.width,
+                height: item.height || Math.abs(item.transform[3]) || 8,
+              }),
+            );
           }
         }
-        items = items.filter((item) => item.str.trim().length > 0);
 
-        if (pageNum === 1 && PAGE1_HEADER_STRIP_FRACTION > 0) {
-          const thresholdY = height * (1 - PAGE1_HEADER_STRIP_FRACTION);
-          items = items.filter((item) => {
-            if (item.y >= thresholdY) {
-              strippedItems.push(item);
-              return false;
-            }
-            return true;
-          });
-        }
-
-        const lines = groupIntoLines(items);
-        pageLines.push(lines);
-        pageCharCounts.push(lines.join('').replace(/\s+/g, '').length);
+        const lines = groupIntoLines(items, height);
+        pages.push({ width, height, lines });
+        pageCharCounts.push(
+          lines.reduce((n, l) => n + l.items.reduce((m, i) => m + i.str.replace(/\s+/g, '').length, 0), 0),
+        );
       }
     } catch (error) {
       if (error instanceof IngestionError) throw error;
@@ -181,27 +168,13 @@ export async function extractAndSanitize(
       throw toIngestionError(error);
     }
 
-    const text = pageLines.map((lines) => lines.join('\n')).join('\n\n');
-
-    if (text.replace(/\s+/g, '').length < MIN_SANITIZED_CHARS) {
+    if (pageCharCounts.reduce((a, b) => a + b, 0) < MIN_TEXT_CHARS) {
       throw new IngestionError(
         "This looks like a scanned document — image-based statements aren't supported yet.",
       );
     }
 
-    strippedItems.sort((a, b) => b.y - a.y || a.x - b.x);
-    const sample = strippedItems
-      .map((item) => item.str)
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-
-    return {
-      text,
-      totalPages,
-      pageCharCounts,
-      stripped: { itemCount: strippedItems.length, sample },
-    };
+    return { pages, totalPages, pageCharCounts };
   } finally {
     await loadingTask.destroy().catch(() => {});
   }

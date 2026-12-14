@@ -1,14 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { normalizeMatchKey, parseStatement, type ParseResult } from '../src/lib/parse-statement';
+import { normalizeMatchKey, type ParseResult } from '../src/lib/parse-statement';
+import { parseUnionFixture } from './helpers/union-fixture';
 
-const raw = readFileSync(
-  fileURLToPath(new URL('./fixtures/union-bank-75.txt', import.meta.url)),
-  'utf8',
-);
-const result: ParseResult = parseStatement(raw);
+const result: ParseResult = parseUnionFixture();
 
 function dump(): string {
   return JSON.stringify(
@@ -22,17 +17,30 @@ function near(a: number, b: number): boolean {
   return Math.abs(a - b) < 0.005;
 }
 
-const bySi = new Map(result.rows.map((r) => [r.si, r]));
+const bySi = new Map(result.rows.map((r) => [Number(r.reference), r]));
 
-test('parses 75 numbered entries: opening balance skipped + 74 transactions, SI sequence intact', () => {
-  assert.equal(result.diagnostics.openingBalanceSkipped?.si, 1);
-  assert.equal(result.diagnostics.openingBalanceSkipped?.balance, 28428.27);
+test('parses 75 numbered entries: opening balance row read + 74 transactions in order', () => {
+  assert.equal(result.diagnostics.openingBalanceFrom, 'row');
+  assert.equal(result.totals.opening, 28428.27);
   assert.equal(result.transactions.length, 74);
   assert.deepEqual(
     result.rows.map((r) => r.si),
-    Array.from({ length: 74 }, (_, i) => i + 2),
+    Array.from({ length: 74 }, (_, i) => i + 1),
   );
-  assert.deepEqual(result.diagnostics.wideGaps, [], dump());
+  // The SI column is read as a reference, so each row still carries its printed number.
+  assert.deepEqual(
+    result.rows.map((r) => r.reference),
+    Array.from({ length: 74 }, (_, i) => String(i + 2)),
+  );
+});
+
+test('header recognised by meaning, rows centred around their date line', () => {
+  assert.deepEqual(
+    result.diagnostics.header.columns.map((c) => c.role),
+    ['reference', 'date', 'narration', 'reference', 'debit', 'credit', 'balance'],
+  );
+  assert.equal(result.diagnostics.wrapMode, 'centered');
+  assert.equal(result.diagnostics.order, 'oldest-first');
 });
 
 test('Rule 7: parsed totals match statement totals and balance walk has no divergence', () => {
@@ -41,13 +49,14 @@ test('Rule 7: parsed totals match statement totals and balance walk has no diver
   assert.ok(near(result.totals.parsedCredits, 33878.6), dump());
   assert.ok(
     near(
-      result.totals.opening + result.totals.parsedCredits - result.totals.parsedDebits,
+      (result.totals.opening ?? NaN) + result.totals.parsedCredits - result.totals.parsedDebits,
       result.totals.closing ?? NaN,
     ),
     dump(),
   );
   assert.equal(result.diagnostics.firstDivergence, null, dump());
-  assert.deepEqual(result.diagnostics.amountVsBalanceMismatches, [], dump());
+  assert.deepEqual(result.diagnostics.unbalancedRows, [], dump());
+  assert.deepEqual(result.diagnostics.rowIssues, [], dump());
   assert.deepEqual(result.diagnostics.markerMismatches, [], dump());
 });
 
@@ -87,7 +96,7 @@ test('row 73: inline bank charge, debit from balance delta', () => {
   assert.equal(r.particulars, 'Sms Charges For Sept Qtr ,2026');
 });
 
-test('single-line gap heuristic assigns boundary lines to the correct neighbor', () => {
+test('wrapped lines between rows go to the right neighbour', () => {
   assert.equal(bySi.get(38)?.particulars, 'UPIAR/625865239011/DR/Jaimata/YESB/ q607384895@yb');
   assert.equal(bySi.get(40)?.particulars, 'UPIAR/822676372596/DR/lazypay/UTIB/lazypay.payu@a');
   assert.equal(bySi.get(72)?.particulars, 'UPIAR/626706086632/DR/AKASHKU/IPOS/ 7858091702@ax');
@@ -117,14 +126,24 @@ test('output shape: ISO dates, positive amounts, placeholder category/tags', () 
   }
 });
 
-test('preamble discarded and page artifacts fully stripped', () => {
-  assert.deepEqual(result.diagnostics.preambleLines, [
-    'STATEMENT OF ACCOUNT FOR THE PERIOD FROM 01-09-2026 TO 26-09-2026',
-  ]);
+test('privacy: everything above the header is cut, whatever its height', () => {
+  // 6 fake personal-detail lines + the statement-period line.
+  assert.equal(result.diagnostics.linesAboveHeader, 7);
+  const kept = [result.text, ...result.rows.map((r) => r.particulars)].join('\n');
+  for (const secret of ['RAHUL', 'TESTNAME', 'GOMTI', '520101234567890', 'UBIN0812345', '998877665', 'example.com']) {
+    assert.ok(!kept.includes(secret), `${secret} survived`);
+  }
+  assert.doesNotMatch(result.text, /STATEMENT OF ACCOUNT/);
+  assert.match(result.text, /^SI Date Particulars Chq Num Withdrawal Deposit Balance/);
+});
+
+test('page artifacts and the footer never reach a row', () => {
   for (const r of result.rows) {
     assert.doesNotMatch(r.particulars, /SI Date Particulars/);
-    assert.doesNotMatch(r.particulars, /^\d+ of \d+$/);
+    assert.doesNotMatch(r.particulars, /\d+ of \d+/);
+    assert.doesNotMatch(r.particulars, /Total|LINKED|Disclaimer/i);
   }
+  assert.doesNotMatch(result.text, /OTHER ACCOUNT DETAILS|Registered office/);
 });
 
 test('counterparty: UPI /DR/ and /CR/ name segment (rows 5, 13)', () => {

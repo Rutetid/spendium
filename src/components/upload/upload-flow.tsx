@@ -12,6 +12,7 @@ import { buildReviewQueue } from '@/lib/review-queue';
 import { notify } from '@/lib/toast';
 import {
   UploadError,
+  parseWarningText,
   uploadStatement,
   type UploadEvent,
   type UploadResult,
@@ -292,6 +293,7 @@ function Summary({
   const review = useMemo(() => reviewCounts(rows, rules), [rows, rules]);
   const queue = useMemo(() => buildReviewQueue(rows, rules), [rows, rules]);
   const [showText, setShowText] = useState(false);
+  const warning = parseWarningText(phase.result.parseWarnings);
   const matched = phase.counts.matched ?? 0;
   const go = (href: string) => {
     onFinished?.();
@@ -308,6 +310,11 @@ function Summary({
         {rows.length - matched} by the categoriser
         {review.needsReview > 0 && <>, {review.needsReview} it couldn’t place</>}
       </p>
+      {warning && (
+        <p role="status" className="mt-2 max-w-md text-[13px] text-accent">
+          {warning}
+        </p>
+      )}
 
       <div className="mt-6 flex flex-wrap items-center gap-2">
         {queue.vendors.length > 0 ? (

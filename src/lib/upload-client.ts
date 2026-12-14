@@ -8,6 +8,34 @@ export interface UploadResult {
   /** Sanitised text, for the "what we read" disclosure. */
   text: string;
   transactions: Transaction[];
+  /** How well the table checked out against its own balances and totals. */
+  parseWarnings?: ParseWarnings;
+}
+
+export interface ParseWarnings {
+  /** Rows whose balance doesn't follow from the row before; flagged for review. */
+  unbalancedRows: number;
+  /** Rows with no readable amount; left out. */
+  unreadRows: number;
+  /** Every row adds up and any printed totals match. */
+  totalsMatch: boolean;
+}
+
+/** One sentence about a statement that didn't fully check out, or null when it did. */
+export function parseWarningText(w: ParseWarnings | undefined): string | null {
+  if (!w || w.totalsMatch) return null;
+  const parts: string[] = [];
+  if (w.unbalancedRows > 0) {
+    parts.push(
+      `${w.unbalancedRows} ${w.unbalancedRows === 1 ? 'row doesn’t' : 'rows don’t'} add up against the statement’s balance and ${w.unbalancedRows === 1 ? 'is' : 'are'} flagged for review`,
+    );
+  }
+  if (w.unreadRows > 0) {
+    parts.push(`${w.unreadRows} ${w.unreadRows === 1 ? 'row' : 'rows'} couldn’t be read and ${w.unreadRows === 1 ? 'was' : 'were'} left out`);
+  }
+  if (parts.length === 0) return 'The totals don’t match what the statement prints. Check the rows before relying on them.';
+  const sentence = parts.join('; ');
+  return `${sentence[0].toUpperCase()}${sentence.slice(1)}.`;
 }
 
 /** One line of POST /api/upload in NDJSON mode (see the route). */

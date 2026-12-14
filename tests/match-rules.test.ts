@@ -6,16 +6,13 @@ import {
   matchRules,
   type MatchRule,
 } from '../src/lib/match-rules';
-import { normalizeMatchKey, parseStatement } from '../src/lib/parse-statement';
+import { normalizeMatchKey } from '../src/lib/parse-statement';
 import type { ParsedTransaction } from '../src/lib/parse-statement';
+import { parseUnionFixture } from './helpers/union-fixture';
 
 // --- fixtures ----------------------------------------------------------------
 
-const fixtureRaw = readFileSync(
-  fileURLToPath(new URL('./fixtures/union-bank-75.txt', import.meta.url)),
-  'utf8',
-);
-const parsed = parseStatement(fixtureRaw);
+const parsed = parseUnionFixture();
 
 interface SeedRow {
   id: string;

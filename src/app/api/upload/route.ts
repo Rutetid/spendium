@@ -3,13 +3,8 @@ import { rules, statements, transactions, type Transaction } from '@/db/schema';
 import { auth } from '@/lib/auth';
 import { categorizeTransactions } from '@/lib/llm-categorize';
 import { matchRules } from '@/lib/match-rules';
-import { parseStatement } from '@/lib/parse-statement';
-import {
-  extractAndSanitize,
-  IngestionError,
-  PAGE1_HEADER_STRIP_FRACTION,
-  RAW_TEXT_TTL_DAYS,
-} from '@/lib/pdf-extract';
+import { parseStatement, StatementLayoutError } from '@/lib/parse-statement';
+import { extractText, IngestionError, RAW_TEXT_TTL_DAYS } from '@/lib/pdf-extract';
 import { eq } from 'drizzle-orm';
 
 export const runtime = 'nodejs';
@@ -135,7 +130,7 @@ async function ingest(
   emit({ stage: 'reading' });
   let extraction;
   try {
-    extraction = await extractAndSanitize(bytes);
+    extraction = await extractText(bytes);
   } catch (error) {
     if (error instanceof IngestionError) {
       throw new UploadFailure(error.message, 422);
@@ -144,19 +139,33 @@ async function ingest(
     throw new UploadFailure('Something went wrong while reading this PDF.', 500);
   }
 
-  if (process.env.NODE_ENV !== 'production') {
-    console.log(
-      `[ingest] pages=${extraction.totalPages} chars/page=[${extraction.pageCharCounts.join(', ')}] ` +
-        `stripFrac=${PAGE1_HEADER_STRIP_FRACTION} stripped ${extraction.stripped.itemCount} items -> ` +
-        `"${extraction.stripped.sample.slice(0, 400)}"`,
-    );
-  }
-
+  // Everything above the table's header row (name, address, account
+  // number) is cut inside parseStatement; only `parsed.text`, the table
+  // itself with identifiers masked, is kept.
   let parsed;
   try {
-    parsed = parseStatement(extraction.text);
+    parsed = parseStatement(extraction);
   } catch (error) {
+    if (error instanceof StatementLayoutError) {
+      console.warn(`[ingest] layout not recognised (pages=${extraction.totalPages})`);
+      throw new UploadFailure(
+        "We couldn't recognise this statement's layout. Spendium reads statements with a table of date, amount and balance columns.",
+        422,
+      );
+    }
     console.error('[ingest] parse failed:', error);
+    throw new UploadFailure("We couldn't find any transactions in this statement.", 422);
+  }
+  // Layout only (column labels, how rows wrap, counts): never row data.
+  const d = parsed.diagnostics;
+  console.log(
+    `[ingest] pages=${extraction.totalPages} header(p${d.header.page})=[` +
+      d.header.columns.map((c) => `${c.label}:${c.role}`).join(' | ') +
+      `] wrap=${d.wrapMode}/${d.wrapModeFrom} order=${d.order} opening=${d.openingBalanceFrom} ` +
+      `rows=${parsed.rows.length} cutAbove=${d.linesAboveHeader} skipped=${d.skippedLines} ` +
+      `unbalanced=${d.unbalancedRows.length} rowIssues=${d.rowIssues.length} verified=${parsed.verified}`,
+  );
+  if (parsed.transactions.length === 0) {
     throw new UploadFailure("We couldn't find any transactions in this statement.", 422);
   }
 
@@ -183,6 +192,11 @@ async function ingest(
     console.error('[ingest] categorization left null categories');
     throw new UploadFailure('Automatic categorization failed. Please try again.', 502);
   }
+  // Rows that break the balance walk go to Review whatever their category.
+  // matchRules and the categoriser keep row order, so indexes line up.
+  categorized = categorized.map((t, i) =>
+    parsed.transactions[i].isClarificationNeeded ? { ...t, isClarificationNeeded: true } : t,
+  );
 
   emit({ stage: 'saving', total: categorized.length });
   const [row] = await db
@@ -190,7 +204,7 @@ async function ingest(
     .values({
       id: crypto.randomUUID(),
       userId,
-      rawText: extraction.text,
+      rawText: parsed.text,
       rawTextExpiresAt: new Date(
         Date.now() + RAW_TEXT_TTL_DAYS * 24 * 60 * 60 * 1000,
       ),
@@ -228,7 +242,12 @@ async function ingest(
     uploadedAt: row.uploadedAt,
     rawTextExpiresAt: row.rawTextExpiresAt,
     totalPages: extraction.totalPages,
-    text: extraction.text,
+    text: parsed.text,
     transactions: inserted,
+    parseWarnings: {
+      unbalancedRows: parsed.diagnostics.unbalancedRows.length,
+      unreadRows: parsed.diagnostics.rowIssues.length,
+      totalsMatch: parsed.verified,
+    },
   };
 }
