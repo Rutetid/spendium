@@ -23,6 +23,14 @@ export function formatInr(value: number, showSign = false): string {
   return `${sign}₹${formatted}`;
 }
 
+/** Whole rupees, for overview figures where paise are noise (₹3,387).
+ * The ledger keeps exact paise. */
+export function formatInrWhole(value: number): string {
+  const rounded = Math.round(Math.abs(value));
+  const sign = value < 0 && rounded > 0 ? '−' : '';
+  return `${sign}₹${rounded.toLocaleString('en-IN')}`;
+}
+
 export function formatDay(iso: string): string {
   const [, month, day] = iso.split('-');
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

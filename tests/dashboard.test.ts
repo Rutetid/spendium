@@ -8,12 +8,13 @@ import {
   bucketOf,
   CATEGORY_NATURE,
   computeNatureSplit,
-  computeRunRate,
   computeSmallPayments,
+  computeSpendPace,
   computeVendorLeaderboard,
-  comparableRange,
+  computeBiggestPayments,
   computeCategoryBreakdown,
-  computeDailySpend,
+  comparisonWindows,
+  computeHabits,
   computeKpis,
   dateFilteredRows,
   deriveDashboardRows,
@@ -145,16 +146,6 @@ test('previousRange and percentChange', () => {
   assert.equal(percentChange(80, 0), null);
 });
 
-test('comparableRange: only when the data covers the whole previous window', () => {
-  const rows = [{ date: '2026-09-01' }, { date: '2026-09-30' }];
-  assert.deepEqual(comparableRange({ from: '2026-09-16', to: '2026-09-30' }, rows), {
-    from: '2026-09-01',
-    to: '2026-09-15',
-  });
-  assert.equal(comparableRange({ from: '2026-09-10', to: '2026-09-30' }, rows), null);
-  assert.equal(comparableRange(null, rows), null);
-});
-
 test('computeCategoryBreakdown: spent bucket only, sorted desc, nulls as Unknown; excludes Peer Transfers/Trading', () => {
   const rows = [
     txn({ amount: 10, type: 'debit', category: 'Food & Grocery' }),
@@ -173,22 +164,6 @@ test('computeCategoryBreakdown: spent bucket only, sorted desc, nulls as Unknown
     slices.map((s) => Math.round(s.share * 100)),
     [68, 32],
   );
-});
-
-test('computeDailySpend: debits summed per day, zero days filled, credits ignored', () => {
-  const rows = [
-    txn({ date: '2026-09-01', amount: 10, type: 'debit' }),
-    txn({ date: '2026-09-01', amount: 5, type: 'debit' }),
-    txn({ date: '2026-09-01', amount: 100, type: 'credit' }),
-    txn({ date: '2026-09-03', amount: 20, type: 'debit' }),
-  ];
-  const days = computeDailySpend(rows);
-  assert.deepEqual(days, [
-    { date: '2026-09-01', spend: 15, count: 2 },
-    { date: '2026-09-02', spend: 0, count: 0 }, // gap day stays visible
-    { date: '2026-09-03', spend: 20, count: 1 },
-  ]);
-  assert.deepEqual(computeDailySpend([]), []);
 });
 
 test('flagSource: unflagged rows return null', () => {
@@ -446,7 +421,7 @@ test('reviewState: applied / suggested / unknown / conflict, and the badge count
   });
 });
 
-test('computeVendorLeaderboard: groups by display vendor, ranks by total or count', () => {
+test('computeVendorLeaderboard: groups by display vendor, biggest total first', () => {
   const rows = [
     txn({ amount: 20, type: 'debit', particulars: 'UPIAR/1/DR/ZOMATO LTD/X', category: 'Food & Grocery' }),
     txn({ amount: 30, type: 'debit', particulars: 'UPIAR/2/DR/zomato ltd/Y', category: 'Food & Grocery' }),
@@ -455,14 +430,13 @@ test('computeVendorLeaderboard: groups by display vendor, ranks by total or coun
     txn({ amount: 5000, type: 'debit', particulars: 'UPIAR/4/DR/GROWW/X', category: 'Trading & Investments' }), // not spend
     txn({ amount: 15, type: 'credit', particulars: 'UPIAB/5/CR/ZOMATO LTD/X', category: 'Refund' }), // not spend
   ];
-  const byTotal = computeVendorLeaderboard(rows, 'total');
+  const byTotal = computeVendorLeaderboard(rows);
   assert.deepEqual(byTotal.map((v) => [v.vendor, v.total, v.count]), [
     ['Croma', 900, 1],
     ['Zomato Ltd', 90, 3],
   ]);
   assert.equal(byTotal[1]!.category, 'Food & Grocery'); // majority wins
-  assert.deepEqual(computeVendorLeaderboard(rows, 'count').map((v) => v.vendor), ['Zomato Ltd', 'Croma']);
-  assert.equal(computeVendorLeaderboard(rows, 'count', 1).length, 1);
+  assert.equal(computeVendorLeaderboard(rows, 1).length, 1);
 });
 
 test('computeSmallPayments: consumption under the threshold only', () => {
@@ -494,16 +468,132 @@ test('computeNatureSplit: every consumption rupee lands in one nature', () => {
   }
 });
 
-test('computeRunRate: calendar days of the range, or of the data', () => {
+test('computeSpendPace: latest month vs the previous calendar month, day by day', () => {
   const rows = [
-    txn({ date: '2026-09-01', amount: 100, type: 'debit' }),
-    txn({ date: '2026-09-10', amount: 200, type: 'debit' }),
+    txn({ date: '2026-08-01', amount: 100, type: 'debit', category: 'Food & Grocery' }),
+    txn({ date: '2026-08-10', amount: 300, type: 'debit', category: 'General Shopping & Electronics' }),
+    txn({ date: '2026-08-31', amount: 500, type: 'debit', category: 'General Shopping & Electronics' }),
+    txn({ date: '2026-09-02', amount: 200, type: 'debit', category: 'Food & Grocery' }),
+    txn({ date: '2026-09-05', amount: 50, type: 'credit', category: 'Food & Grocery' }), // refund
+    txn({ date: '2026-09-10', amount: 9000, type: 'debit', category: 'Trading & Investments' }),
   ];
-  assert.deepEqual(computeRunRate(rows, null), { days: 10, perDay: 30, perMonth: 900 });
-  assert.deepEqual(computeRunRate(rows, { from: '2026-09-01', to: '2026-09-30' }), {
-    days: 30,
-    perDay: 10,
-    perMonth: 300,
-  });
-  assert.equal(computeRunRate([], null), null);
+  const pace = computeSpendPace(rows, null)!;
+  assert.deepEqual(pace.window, { from: '2026-09-01', to: '2026-09-30' });
+  assert.equal(pace.baselineKind, 'month');
+  assert.deepEqual(pace.baselineWindow, { from: '2026-08-01', to: '2026-08-31' });
+  assert.equal(pace.asOf, '2026-09-10');
+  assert.equal(pace.elapsed, 10);
+  assert.equal(pace.totalDays, 30);
+  assert.equal(pace.spent, 150);
+  assert.equal(pace.baselineByNow, 400);
+  assert.equal(pace.baselineTotal, 900); // Aug 31 still counts in the total
+  assert.equal(pace.projected, 450);
+  assert.equal(pace.points.length, 30);
+  assert.equal(pace.points[9]!.current, 150);
+  assert.equal(pace.points[10]!.current, null);
+  assert.equal(pace.points[9]!.projection, 150);
+  assert.equal(pace.points[29]!.projection, 450);
+  assert.equal(pace.points[8]!.projection, null);
+  assert.equal(pace.points[29]!.baseline, 400); // Aug 30, not Aug 31
+});
+
+test('computeSpendPace: no comparison when the data starts mid-way through it', () => {
+  const rows = [
+    txn({ date: '2026-08-05', amount: 100, type: 'debit', category: 'General Shopping & Electronics' }),
+    txn({ date: '2026-09-30', amount: 100, type: 'debit', category: 'General Shopping & Electronics' }),
+  ];
+  const pace = computeSpendPace(rows, null)!;
+  assert.equal(pace.baselineWindow, null);
+  assert.equal(pace.baselineByNow, null);
+  assert.equal(pace.points[0]!.baseline, null);
+  assert.equal(pace.projected, null); // window complete
+});
+
+test('computeSpendPace: a custom range compares to the equal window before it', () => {
+  const rows = [
+    txn({ date: '2026-09-01', amount: 70, type: 'debit', category: 'General Shopping & Electronics' }),
+    txn({ date: '2026-09-08', amount: 30, type: 'debit', category: 'General Shopping & Electronics' }),
+    txn({ date: '2026-09-20', amount: 30, type: 'debit', category: 'General Shopping & Electronics' }),
+  ];
+  const pace = computeSpendPace(rows, { from: '2026-09-08', to: '2026-09-14' })!;
+  assert.equal(pace.baselineKind, 'range');
+  assert.deepEqual(pace.baselineWindow, { from: '2026-09-01', to: '2026-09-07' });
+  assert.equal(pace.asOf, '2026-09-14');
+  assert.equal(pace.spent, 30);
+  assert.equal(pace.baselineByNow, 70);
+  assert.equal(computeSpendPace(rows, { from: '2026-10-01', to: '2026-10-31' }), null);
+});
+
+test('computeCategoryBreakdown: ids, top vendors and the change against baseline rows', () => {
+  const rows = [
+    txn({ amount: 300, type: 'debit', particulars: 'UPIAR/1/DR/JIOMART/X', category: 'Food & Grocery' }),
+    txn({ amount: 200, type: 'debit', particulars: 'UPIAR/2/DR/SWIGGY/X', category: 'Food & Grocery' }),
+    txn({ amount: 50, type: 'debit', particulars: 'UPIAR/3/DR/ZEPTO/X', category: 'Food & Grocery' }),
+    txn({ amount: 900, type: 'debit', particulars: 'POS:INDIGO/DEL', category: 'Travel & Trips' }),
+  ];
+  const baseline = [
+    txn({ amount: 100, type: 'debit', particulars: 'UPIAR/4/DR/JIOMART/X', category: 'Food & Grocery' }),
+    txn({ amount: 40, type: 'debit', particulars: 'UPIAR/5/DR/OLA/X', category: 'Transport' }), // not in this period
+  ];
+  const slices = computeCategoryBreakdown(rows, baseline);
+  assert.deepEqual(slices.map((s) => [s.category, s.prevTotal]), [
+    ['Travel & Trips', 0], // new this period
+    ['Food & Grocery', 100],
+  ]);
+  const food = slices[1]!;
+  assert.deepEqual(food.topVendors, ['Jiomart', 'Swiggy']);
+  assert.equal(food.ids.length, 3);
+  assert.equal(computeCategoryBreakdown(rows)[0]!.prevTotal, null); // no baseline given
+});
+
+test('computeHabits: 3+ payments, median visit, most often first', () => {
+  const chai = (amount: number) =>
+    txn({ amount, type: 'debit', particulars: 'UPIAR/1/DR/CHAI STALL/X', category: 'Daily Expenses' });
+  const rows = [
+    chai(20), chai(20), chai(60), chai(20), // 4 visits, median 20
+    ...[300, 100, 200].map((amount) =>
+      txn({ amount, type: 'debit', particulars: 'UPIAR/2/DR/JIOMART/X', category: 'Food & Grocery' }),
+    ), // 3 visits, median 200
+    txn({ amount: 5000, type: 'debit', particulars: 'POS:CROMA/PUNE', category: 'General Shopping & Electronics' }),
+    txn({ amount: 40, type: 'debit', particulars: 'UPIAR/3/DR/OLA/X', category: 'Transport' }),
+    txn({ amount: 40, type: 'debit', particulars: 'UPIAR/3/DR/OLA/X', category: 'Transport' }), // only twice
+  ];
+  const habits = computeHabits(rows);
+  assert.deepEqual(habits.map((h) => [h.vendor, h.count, h.typical, h.total]), [
+    ['Chai Stall', 4, 20, 120],
+    ['Jiomart', 3, 200, 600],
+  ]);
+  assert.equal(computeHabits(rows, 2).length, 3);
+  assert.equal(computeHabits(rows, 3, 1).length, 1);
+});
+
+test('computeBiggestPayments: spent rows only, largest first', () => {
+  const rows = [
+    txn({ amount: 100, type: 'debit', category: 'Food & Grocery' }),
+    txn({ amount: 900, type: 'debit', category: 'Travel & Trips' }),
+    txn({ amount: 50000, type: 'debit', category: 'Trading & Investments' }), // not spending
+    txn({ amount: 8000, type: 'credit', category: 'Income' }),
+    txn({ amount: 400, type: 'debit', category: 'Medical' }),
+  ];
+  assert.deepEqual(computeBiggestPayments(rows, 2).map((r) => r.amount), [900, 400]);
+});
+
+test('comparisonWindows: month → previous month, range → equal window, null when uncovered', () => {
+  const covered = [{ date: '2026-08-01' }, { date: '2026-09-25' }];
+  const month = comparisonWindows(covered, { from: '2026-09-01', to: '2026-09-30' })!;
+  assert.equal(month.baselineKind, 'month');
+  assert.deepEqual(month.baselineWindow, { from: '2026-08-01', to: '2026-08-31' });
+
+  const range = comparisonWindows(covered, { from: '2026-09-08', to: '2026-09-14' })!;
+  assert.equal(range.baselineKind, 'range');
+  assert.deepEqual(range.baselineWindow, { from: '2026-09-01', to: '2026-09-07' });
+
+  // Data starts mid-August: August isn't fully covered, so no baseline.
+  const partial = [{ date: '2026-08-05' }, { date: '2026-09-25' }];
+  assert.equal(comparisonWindows(partial, { from: '2026-09-01', to: '2026-09-30' })!.baselineWindow, null);
+
+  // No range picked: the latest month in the data.
+  assert.deepEqual(comparisonWindows(covered, null)!.window, { from: '2026-09-01', to: '2026-09-30' });
+  assert.equal(comparisonWindows([], null), null);
+  assert.equal(comparisonWindows(covered, { from: '2026-12-01', to: '2026-12-31' }), null);
 });

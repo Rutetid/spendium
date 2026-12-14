@@ -59,6 +59,14 @@ export function useOpenInLedger() {
       setFilter('categories', [category]);
       go();
     },
+    /** These spending rows, largest payment first: exactly the rows the
+     * overview counts, so the ledger's order matches the panel's. */
+    largest: (ids: string[]) => {
+      const { pinIds, setSort } = useTableStore.getState();
+      pinIds(ids, 'counted as spending, largest first');
+      setSort({ key: 'amount', dir: 'desc' });
+      go();
+    },
     query: (query: string) => {
       const { resetFilters, setFilter } = useTableStore.getState();
       resetFilters();

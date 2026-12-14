@@ -12,7 +12,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
   bucketOf,
-  comparableRange,
+  comparisonWindows,
   computeKpis,
   dateFilteredRows,
   percentChange,
@@ -49,7 +49,7 @@ export function KpiRow() {
   // whole window before it.
   const prevSpent = useMemo(() => {
     const range = effectiveDateRange({ dateMode, customRange }, monthFilter);
-    const prev = comparableRange(range, transactions);
+    const prev = range ? comparisonWindows(transactions, range)?.baselineWindow : null;
     return prev ? computeKpis(dateFilteredRows(countedRows(transactions), prev)).spent : null;
   }, [transactions, dateMode, customRange, monthFilter]);
   const spentChange = prevSpent === null ? null : percentChange(k.spent, prevSpent);

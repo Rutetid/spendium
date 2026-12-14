@@ -1,20 +1,21 @@
 'use client';
 
 import { CategoryRanking } from '@/components/overview/category-ranking';
-import { DailySpend } from '@/components/overview/daily-spend';
+import { BiggestPayments } from '@/components/overview/biggest-payments';
+import { Habits } from '@/components/overview/habits';
 import { KpiRow } from '@/components/overview/kpi-row';
 import { ReviewBanner } from '@/components/overview/review-banner';
+import { SpendPace } from '@/components/overview/spend-pace';
 import { SpendShape } from '@/components/overview/spend-shape';
-import { VendorBoard } from '@/components/overview/vendor-board';
 import { UploadFlow } from '@/components/upload/upload-flow';
 import { useAppStore } from '@/store/use-app-store';
 import { ScreenSkeleton } from './screen-states';
 
 /**
- * Overview reads top to bottom as "how much → where → who → when":
- * the four totals, then the two views that answer "where do I cut"
- * (categories and vendors) side by side, then the timeline next to the
- * cuttable split. Every number comes from lib/dashboard.
+ * Overview reads top to bottom as "am I okay → where → what repeats → what
+ * was big": the four totals, the spending pace against last period next to
+ * the cuttable split, categories next to the habits that leak money, then
+ * the biggest single payments. Every number comes from lib/dashboard.
  */
 export function OverviewScreen() {
   const hydrated = useAppStore((s) => s.hydrated);
@@ -27,14 +28,15 @@ export function OverviewScreen() {
     <>
       <ReviewBanner />
       <KpiRow />
-      <div className="grid gap-4 lg:gap-5 xl:grid-cols-2">
-        <CategoryRanking />
-        <VendorBoard />
-      </div>
-      <div className="mt-4 grid gap-4 lg:mt-5 lg:gap-5 xl:grid-cols-3">
-        <DailySpend className="xl:col-span-2" />
+      <div className="grid gap-4 lg:gap-5 xl:grid-cols-3">
+        <SpendPace className="xl:col-span-2" />
         <SpendShape />
       </div>
+      <div className="mt-4 grid gap-4 lg:mt-5 lg:gap-5 xl:grid-cols-3">
+        <CategoryRanking className="xl:col-span-2" />
+        <Habits />
+      </div>
+      <BiggestPayments />
     </>
   );
 }

@@ -124,21 +124,6 @@ export function previousRange(range: DateRange): DateRange {
   return { from: iso(from - span), to: iso(from - DAY_MS) };
 }
 
-/**
- * The previous window to compare `range` against, or null when the data
- * doesn't cover all of it (a half-covered window would fake a big change).
- */
-export function comparableRange(
-  range: DateRange | null,
-  rows: readonly Pick<Transaction, 'date'>[],
-): DateRange | null {
-  if (!range || rows.length === 0) return null;
-  const prev = previousRange(range);
-  let earliest = rows[0]!.date;
-  for (const row of rows) if (row.date < earliest) earliest = row.date;
-  return earliest <= prev.from ? prev : null;
-}
-
 /** Percent change from `prev` to `current`; null when there's no base. */
 export function percentChange(current: number, prev: number): number | null {
   if (prev <= 0) return null;
@@ -151,29 +136,66 @@ export interface CategorySlice {
   count: number;
   /** total / all consumption (before refunds), 0–1. */
   share: number;
+  /** The category's spent rows, for opening them in the ledger. */
+  ids: string[];
+  /** Up to two vendors that took the most money, for the row's subtitle. */
+  topVendors: string[];
+  /** The same category's spend in the baseline rows; null when no baseline
+   * was given. 0 means the category is new this period. */
+  prevTotal: number | null;
 }
 
+/**
+ * Consumption by category, biggest first. With `baselineRows` (the comparison
+ * period) each slice also carries what that category came to back then.
+ */
 export function computeCategoryBreakdown(
   rows: readonly Transaction[],
+  baselineRows?: readonly Transaction[] | null,
 ): CategorySlice[] {
-  const byCategory = new Map<CategoryType, CategorySlice>();
+  const byCategory = new Map<CategoryType, CategorySlice & { vendors: Map<string, { name: string; total: number }> }>();
   for (const row of rows) {
     if (bucketOf(row) !== 'spent') continue;
     const cat = row.category ?? 'Unknown';
-    const slice = byCategory.get(cat);
-    if (slice) {
-      slice.total = money(slice.total + row.amount);
-      slice.count += 1;
-    } else {
-      byCategory.set(cat, {
+    let slice = byCategory.get(cat);
+    if (!slice) {
+      slice = {
         category: cat,
-        total: money(row.amount),
-        count: 1,
+        total: 0,
+        count: 0,
         share: 0,
-      });
+        ids: [],
+        topVendors: [],
+        prevTotal: baselineRows ? 0 : null,
+        vendors: new Map(),
+      };
+      byCategory.set(cat, slice);
+    }
+    slice.total = money(slice.total + row.amount);
+    slice.count += 1;
+    slice.ids.push(row.id);
+    const name = prettyVendor(row.particulars);
+    const key = name.toLowerCase();
+    const vendor = slice.vendors.get(key) ?? { name, total: 0 };
+    vendor.total += row.amount;
+    slice.vendors.set(key, vendor);
+  }
+  if (baselineRows) {
+    for (const row of baselineRows) {
+      if (bucketOf(row) !== 'spent') continue;
+      const slice = byCategory.get(row.category ?? 'Unknown');
+      if (slice) slice.prevTotal = money((slice.prevTotal ?? 0) + row.amount);
     }
   }
-  const slices = [...byCategory.values()].sort((a, b) => b.total - a.total);
+  const slices = [...byCategory.values()]
+    .map(({ vendors, ...slice }) => ({
+      ...slice,
+      topVendors: [...vendors.values()]
+        .sort((x, y) => y.total - x.total || x.name.localeCompare(y.name))
+        .slice(0, 2)
+        .map((v) => v.name),
+    }))
+    .sort((a, b) => b.total - a.total);
   const all = slices.reduce((sum, slice) => sum + slice.total, 0);
   for (const slice of slices) slice.share = all > 0 ? slice.total / all : 0;
   return slices;
@@ -188,17 +210,8 @@ export interface VendorStat {
   ids: string[];
 }
 
-/**
- * Who the money went to: consumption payments grouped by display vendor.
- * Ranked by total (big leaks) or by count (small repeated ones). Ties fall
- * back to the other measure, then the name, so the order is stable.
- */
-export function computeVendorLeaderboard(
-  rows: readonly Transaction[],
-  by: 'total' | 'count',
-  limit = 8,
-): VendorStat[] {
-  const byVendor = new Map<string, VendorStat & { cats: Map<CategoryType, number> }>();
+function groupByVendor(rows: readonly Transaction[]): (VendorStat & { amounts: number[] })[] {
+  const byVendor = new Map<string, VendorStat & { amounts: number[]; cats: Map<CategoryType, number> }>();
   for (const row of rows) {
     if (bucketOf(row) !== 'spent') continue;
     const vendor = prettyVendor(row.particulars);
@@ -206,27 +219,72 @@ export function computeVendorLeaderboard(
     const cat = row.category ?? 'Unknown';
     let stat = byVendor.get(key);
     if (!stat) {
-      stat = { vendor, total: 0, count: 0, category: cat, ids: [], cats: new Map() };
+      stat = { vendor, total: 0, count: 0, category: cat, ids: [], amounts: [], cats: new Map() };
       byVendor.set(key, stat);
     }
     stat.total = money(stat.total + row.amount);
     stat.count += 1;
     stat.ids.push(row.id);
+    stat.amounts.push(row.amount);
     stat.cats.set(cat, (stat.cats.get(cat) ?? 0) + 1);
   }
-  const stats = [...byVendor.values()].map(({ cats, ...stat }) => ({
+  return [...byVendor.values()].map(({ cats, ...stat }) => ({
     ...stat,
     category: [...cats.entries()].sort((a, b) => b[1] - a[1])[0]![0],
   }));
-  const primary = (s: VendorStat) => (by === 'total' ? s.total : s.count);
-  const secondary = (s: VendorStat) => (by === 'total' ? s.count : s.total);
-  return stats
-    .sort(
-      (a, b) =>
-        primary(b) - primary(a) ||
-        secondary(b) - secondary(a) ||
-        a.vendor.localeCompare(b.vendor),
-    )
+}
+
+/**
+ * Who the money went to: consumption payments grouped by display vendor,
+ * biggest total first (ties: more payments, then name, so the order is
+ * stable). Used for the vendor breakdown inside a category.
+ */
+export function computeVendorLeaderboard(
+  rows: readonly Transaction[],
+  limit = Infinity,
+): VendorStat[] {
+  return groupByVendor(rows)
+    .map((v) => ({ vendor: v.vendor, total: v.total, count: v.count, category: v.category, ids: v.ids }))
+    .sort((a, b) => b.total - a.total || b.count - a.count || a.vendor.localeCompare(b.vendor))
+    .slice(0, limit);
+}
+
+export interface Habit extends VendorStat {
+  /** The middle payment amount: what one visit usually costs. */
+  typical: number;
+}
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+/**
+ * Places paid again and again: vendors with at least `minCount` payments in
+ * the period, most often first (ties: bigger total, then name). Small repeated
+ * payments are where money leaks, and a total ranking can't show them.
+ */
+export function computeHabits(
+  rows: readonly Transaction[],
+  minCount = 3,
+  limit = 5,
+): Habit[] {
+  return groupByVendor(rows)
+    .filter((v) => v.count >= minCount)
+    .map(({ amounts, ...stat }) => ({ ...stat, typical: money(median(amounts)) }))
+    .sort((a, b) => b.count - a.count || b.total - a.total || a.vendor.localeCompare(b.vendor))
+    .slice(0, limit);
+}
+
+/** The single largest consumption payments in the period, biggest first. */
+export function computeBiggestPayments(
+  rows: readonly Transaction[],
+  limit = 5,
+): Transaction[] {
+  return rows
+    .filter((row) => bucketOf(row) === 'spent')
+    .sort((a, b) => b.amount - a.amount || (a.date < b.date ? 1 : -1))
     .slice(0, limit);
 }
 
@@ -305,74 +363,178 @@ export function computeNatureSplit(rows: readonly Transaction[]): NatureSplit {
   };
 }
 
-export interface RunRate {
-  days: number;
-  /** Spent (after refunds) per calendar day. */
-  perDay: number;
-  /** perDay × 30, for a "a month at this pace" line. */
-  perMonth: number;
+export interface PacePoint {
+  /** 1-based day of the tracked window. */
+  day: number;
+  date: string;
+  /** Running spend so far; null after the last day with data. */
+  current: number | null;
+  /** The comparison window's running spend at the same day. */
+  baseline: number | null;
+  /** Straight line from today's total to the window's end at today's rate. */
+  projection: number | null;
+}
+
+export interface SpendPace {
+  window: DateRange;
+  /** 'month' compares to the previous calendar month, 'range' to the
+   * equal-length window right before. */
+  baselineKind: 'month' | 'range';
+  /** Null when the data doesn't cover the whole comparison window. */
+  baselineWindow: DateRange | null;
+  /** Last day of the window the data reaches. */
+  asOf: string;
+  elapsed: number;
+  totalDays: number;
+  spent: number;
+  baselineByNow: number | null;
+  baselineTotal: number | null;
+  /** Month-end estimate at today's rate; null once the window is complete. */
+  projected: number | null;
+  points: PacePoint[];
+}
+
+const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
+const dayMs = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+
+function isWholeMonth(range: DateRange): boolean {
+  if (!range.from.endsWith('-01')) return false;
+  if (range.from.slice(0, 7) !== range.to.slice(0, 7)) return false;
+  return isoDay(dayMs(range.to) + DAY_MS).endsWith('-01');
+}
+
+function previousMonth(range: DateRange): DateRange {
+  const to = isoDay(dayMs(range.from) - DAY_MS);
+  return { from: `${to.slice(0, 7)}-01`, to };
+}
+
+/** Net spend (consumption minus refunds) per day, as a running total. */
+function cumulativeSpend(rows: readonly Transaction[], range: DateRange): number[] {
+  const byDay = new Map<string, number>();
+  for (const row of rows) {
+    if (row.date < range.from || row.date > range.to) continue;
+    const bucket = bucketOf(row);
+    if (bucket !== 'spent' && bucket !== 'refund') continue;
+    const sign = bucket === 'spent' ? 1 : -1;
+    byDay.set(row.date, (byDay.get(row.date) ?? 0) + sign * row.amount);
+  }
+  const out: number[] = [];
+  let total = 0;
+  for (let t = dayMs(range.from); t <= dayMs(range.to); t += DAY_MS) {
+    total += byDay.get(isoDay(t)) ?? 0;
+    out.push(money(total));
+  }
+  return out;
 }
 
 /**
- * Average daily spend over the picked range, or over the statement's own
- * first..last date when no range is picked. Calendar days, not active days:
- * quiet days are part of the pace. (Days-until-the-balance-runs-out needs a
- * stored balance, which the schema doesn't have.)
+ * "Am I on pace?": running spend through the tracked window, drawn against
+ * the same running total for the window before. The window is the picked
+ * range, or the latest calendar month in the data when nothing is picked.
+ * A whole month compares to the previous calendar month day-by-day (a
+ * 31-day month's last day is dropped against a 30-day one; the total still
+ * counts it). The comparison only shows when the data covers all of it,
+ * the same rule as `comparisonWindows`. Pass `countedRows` so settled
+ * payments don't count.
  */
-export function computeRunRate(
+export interface ComparisonWindows {
+  window: DateRange;
+  /** 'month' compares to the previous calendar month, 'range' to the
+   * equal-length window right before. */
+  baselineKind: 'month' | 'range';
+  /** Null when the data doesn't cover the whole comparison window. */
+  baselineWindow: DateRange | null;
+  /** Earliest and latest dates in `rows`. */
+  earliest: string;
+  latest: string;
+}
+
+/**
+ * The window being looked at and the one to compare it against: the picked
+ * range, or the latest calendar month in the data when nothing is picked.
+ * A whole month compares to the previous calendar month, anything else to
+ * the equal-length window right before. The baseline is null unless the data
+ * covers all of it (a half-covered window would fake a big change). Null when
+ * there are no rows or the range lies after them. One source for the pace
+ * chart, the KPI "vs previous" note and the category change chips, so they
+ * always compare the same two periods.
+ */
+export function comparisonWindows(
+  rows: readonly Pick<Transaction, 'date'>[],
+  range: DateRange | null,
+): ComparisonWindows | null {
+  if (rows.length === 0) return null;
+  let earliest = rows[0]!.date;
+  let latest = rows[0]!.date;
+  for (const row of rows) {
+    if (row.date < earliest) earliest = row.date;
+    if (row.date > latest) latest = row.date;
+  }
+
+  let window = range;
+  if (!window) {
+    const month = latest.slice(0, 7);
+    const from = `${month}-01`;
+    const next = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1));
+    window = { from, to: isoDay(next.getTime() - DAY_MS) };
+  }
+  if (latest < window.from) return null;
+
+  const baselineKind = isWholeMonth(window) ? 'month' : 'range';
+  const candidate = baselineKind === 'month' ? previousMonth(window) : previousRange(window);
+  return {
+    window,
+    baselineKind,
+    baselineWindow: earliest <= candidate.from ? candidate : null,
+    earliest,
+    latest,
+  };
+}
+
+export function computeSpendPace(
   rows: readonly Transaction[],
   range: DateRange | null,
-): RunRate | null {
-  if (rows.length === 0 && !range) return null;
-  let from = range?.from;
-  let to = range?.to;
-  if (!from || !to) {
-    from = rows[0]!.date;
-    to = rows[0]!.date;
-    for (const row of rows) {
-      if (row.date < from) from = row.date;
-      if (row.date > to) to = row.date;
-    }
-  }
-  const days =
-    Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS) + 1;
-  const perDay = computeKpis(rows).spent / days;
-  return { days, perDay: money(perDay), perMonth: money(perDay * 30) };
-}
+): SpendPace | null {
+  const windows = comparisonWindows(rows, range);
+  if (!windows) return null;
+  const { window, baselineKind, baselineWindow, latest } = windows;
 
-export interface DailySpend {
-  date: string;
-  spend: number;
-  count: number;
-}
+  const asOf = latest < window.to ? latest : window.to;
+  const totalDays = Math.round((dayMs(window.to) - dayMs(window.from)) / DAY_MS) + 1;
+  const elapsed = Math.round((dayMs(asOf) - dayMs(window.from)) / DAY_MS) + 1;
+  const current = cumulativeSpend(rows, { from: window.from, to: asOf });
+  const spent = current[current.length - 1] ?? 0;
 
-/** Consumption per calendar day, quiet days included as zero so gaps read
- * as gaps. */
-export function computeDailySpend(rows: readonly Transaction[]): DailySpend[] {
-  if (rows.length === 0) return [];
-  const byDay = new Map<string, { spend: number; count: number }>();
-  let min = rows[0]!.date;
-  let max = rows[0]!.date;
-  for (const row of rows) {
-    if (row.date < min) min = row.date;
-    if (row.date > max) max = row.date;
-    if (bucketOf(row) !== 'spent') continue;
-    const day = byDay.get(row.date) ?? { spend: 0, count: 0 };
-    day.spend = money(day.spend + row.amount);
-    day.count += 1;
-    byDay.set(row.date, day);
+  const baseline = baselineWindow ? cumulativeSpend(rows, baselineWindow) : null;
+  const baselineAt = (i: number) =>
+    baseline ? baseline[Math.min(i, baseline.length - 1)]! : null;
+
+  const partial = elapsed < totalDays;
+  const perDay = spent / elapsed;
+  const points: PacePoint[] = [];
+  for (let i = 0; i < totalDays; i++) {
+    points.push({
+      day: i + 1,
+      date: isoDay(dayMs(window.from) + i * DAY_MS),
+      current: i < elapsed ? current[i]! : null,
+      baseline: baselineAt(i),
+      projection: partial && i >= elapsed - 1 ? money(spent + perDay * (i - (elapsed - 1))) : null,
+    });
   }
-  const days: DailySpend[] = [];
-  for (
-    let t = Date.parse(`${min}T00:00:00Z`);
-    t <= Date.parse(`${max}T00:00:00Z`);
-    t += DAY_MS
-  ) {
-    const date = new Date(t).toISOString().slice(0, 10);
-    const day = byDay.get(date);
-    days.push({ date, spend: day?.spend ?? 0, count: day?.count ?? 0 });
-  }
-  return days;
+
+  return {
+    window,
+    baselineKind,
+    baselineWindow,
+    asOf,
+    elapsed,
+    totalDays,
+    spent,
+    baselineByNow: baselineAt(elapsed - 1),
+    baselineTotal: baseline ? baseline[baseline.length - 1]! : null,
+    projected: partial ? money(perDay * totalDays) : null,
+    points,
+  };
 }
 
 export function matchedRulesFor(

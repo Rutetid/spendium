@@ -40,3 +40,32 @@ export function CategoryLabel({
     </span>
   );
 }
+
+/** The category's icon on a soft tint of its own color: the anchor for a
+ * list row or a sheet header. Color never travels alone (the name is always
+ * next to it). */
+export function CategoryTile({
+  category,
+  size = 32,
+  className,
+}: {
+  category: CategoryType;
+  size?: number;
+  className?: string;
+}) {
+  const Icon = CATEGORY_ICONS[category];
+  const color = CATEGORY_COLORS[category];
+  return (
+    <span
+      aria-hidden
+      className={cn('grid shrink-0 place-items-center rounded-lg', className)}
+      style={{
+        width: size,
+        height: size,
+        background: `color-mix(in oklab, ${color} 14%, transparent)`,
+      }}
+    >
+      <Icon style={{ color, width: size * 0.5, height: size * 0.5 }} strokeWidth={1.8} />
+    </span>
+  );
+}

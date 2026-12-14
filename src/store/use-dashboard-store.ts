@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Transaction } from '@/db/schema';
 import {
+  comparisonWindows,
   dateFilteredRows,
   type DateRange,
 } from '@/lib/dashboard';
@@ -120,6 +121,37 @@ export function useDateFilteredRows(): Transaction[] {
   const counted = useMemo(() => countedRows(transactions), [transactions]);
   return dateFilteredRows(counted, range);
 }
+
+/**
+ * The rows of the period before the active one, for "vs August" figures, and
+ * what to call it. Null with no range picked (a whole statement has nothing
+ * before it to compare to) or when the data doesn't reach back that far.
+ * Same windows as the pace chart and the KPI note, from `comparisonWindows`.
+ */
+export function useBaselineRows(): { rows: Transaction[]; label: string } | null {
+  const transactions = useAppStore((state) => state.transactions);
+  const range = useActiveRange();
+  const from = range?.from;
+  const to = range?.to;
+  return useMemo(() => {
+    if (!from || !to) return null;
+    const windows = comparisonWindows(transactions, { from, to });
+    if (!windows?.baselineWindow) return null;
+    const { baselineWindow, baselineKind } = windows;
+    return {
+      rows: dateFilteredRows(countedRows(transactions), baselineWindow),
+      label:
+        baselineKind === 'month'
+          ? MONTHS[Number(baselineWindow.from.slice(5, 7)) - 1]!
+          : `the ${Math.round((Date.parse(baselineWindow.to) - Date.parse(baselineWindow.from)) / 86400000) + 1} days before`,
+    };
+  }, [transactions, from, to]);
+}
+
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
 
 /** Spending in the active range that someone else covered (settlements). */
 export function useSettledSpend(): number {
