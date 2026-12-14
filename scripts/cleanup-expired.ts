@@ -1,22 +1,9 @@
-import { and, isNotNull, lt } from 'drizzle-orm';
-import { db, pool } from '../src/db';
-import { statements } from '../src/db/schema';
+import { pool } from '../src/db';
+import { clearExpiredRawText } from '../src/lib/cleanup-expired';
 
 async function main() {
-  const expiredBefore = new Date();
-  const result = await db
-    .update(statements)
-    .set({ rawText: null })
-    .where(
-      and(
-        isNotNull(statements.rawText),
-        lt(statements.rawTextExpiresAt, expiredBefore),
-      ),
-    );
-
-  console.log(
-    `Cleared rawText on ${result.rowCount ?? 0} expired statement(s).`,
-  );
+  const cleared = await clearExpiredRawText();
+  console.log(`Cleared rawText on ${cleared} expired statement(s).`);
 }
 
 main()
