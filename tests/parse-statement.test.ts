@@ -151,8 +151,8 @@ test('counterparty: UPI /DR/ and /CR/ name segment (rows 5, 13)', () => {
   assert.equal(bySi.get(13)?.counterparty, 'HARIOM');
 });
 
-test('counterparty: null for NEFT (row 28) and non-UPIAR/UPIAB form (row 39)', () => {
-  assert.equal(bySi.get(28)?.counterparty, null);
+test('counterparty: NEFT payee name (row 28); null when no name segment (row 39)', () => {
+  assert.equal(bySi.get(28)?.counterparty, 'GR0WW INVEST TECH PVTLTD');
   assert.equal(bySi.get(39)?.counterparty, null);
 });
 

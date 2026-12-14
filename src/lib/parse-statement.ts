@@ -12,7 +12,7 @@
  * is never read into a row or into `text`; only the totals figures are
  * pulled from it.
  */
-import { lineText, type PdfDocumentText, type PdfLine } from './pdf-text';
+import { lineText, type PdfDocumentText, type PdfLine, type PdfTextItem } from './pdf-text';
 import {
   cellsOfLine,
   findHeader,
@@ -30,6 +30,7 @@ import {
   signedBalance,
   type ParsedAmount,
 } from './statement-values';
+import { vendorName } from './vendor';
 
 export type TransactionType = 'debit' | 'credit';
 
@@ -129,20 +130,19 @@ export function normalizeMatchKey(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-const COUNTERPARTY_RE = /UPI(?:AR|AB)\/[^/]+\/(?:DR|CR)\/([^/]+)/;
-
-function extractCounterparty(narration: string): string | null {
-  const m = narration.match(COUNTERPARTY_RE);
-  if (!m) return null;
-  const name = m[1].trim();
-  return name.length > 0 ? name : null;
-}
-
 function nearly(a: number, b: number): boolean {
   return Math.abs(a - b) <= TOLERANCE;
 }
 
 // --- reading lines ------------------------------------------------------------
+
+/** Where a line's narration text ends, to tell a word wrap from a mid-word break. */
+interface NarrationFit {
+  /** Right edge of the narration text, measured from the column's left edge. */
+  end: number;
+  /** Average character width on this line. */
+  charW: number;
+}
 
 interface AnchorEntry {
   kind: 'anchor';
@@ -153,14 +153,15 @@ interface AnchorEntry {
   date: string | null;
   dateCarried: boolean;
   inline: string;
+  inlineFit: NarrationFit | null;
   reference: string;
   debit: ParsedAmount | null;
   credit: ParsedAmount | null;
   amount: ParsedAmount | null;
   marker: 'cr' | 'dr' | null;
   balance: ParsedAmount | null;
-  before: string[];
-  after: string[];
+  before: ContEntry[];
+  after: ContEntry[];
 }
 
 interface ContEntry {
@@ -169,6 +170,7 @@ interface ContEntry {
   top: number;
   text: string;
   narration: string;
+  narrationFit: NarrationFit | null;
   /** Every word sits in the narration column. */
   narrationOnly: boolean;
 }
@@ -188,11 +190,27 @@ function money(text: string): ParsedAmount | null {
   return a && a.value > 0 ? a : null;
 }
 
+function narrationFit(cells: PdfTextItem[][], columns: Column[]): NarrationFit | null {
+  let end = -Infinity;
+  let width = 0;
+  let chars = 0;
+  columns.forEach((column, i) => {
+    if (column.role !== 'narration') return;
+    for (const item of cells[i]) {
+      end = Math.max(end, item.x + item.width - column.x0);
+      width += item.width;
+      chars += item.str.length;
+    }
+  });
+  return chars > 0 ? { end, charW: width / chars } : null;
+}
+
 function readLine(line: PdfLine, page: number, columns: Column[], lastDate: string | null): LineRead {
   const text = lineText(line.items);
   if (!text || PAGE_MARKER_RE.test(text)) return { kind: 'marker' };
 
   const { cells, outside } = cellsOfLine(line, columns);
+  const fit = narrationFit(cells, columns);
   const byRole = new Map<ColumnRole, string>();
   columns.forEach((column, i) => {
     const cell = lineText(cells[i]);
@@ -230,6 +248,7 @@ function readLine(line: PdfLine, page: number, columns: Column[], lastDate: stri
       date: rowDate,
       dateCarried: carried,
       inline: get('narration'),
+      inlineFit: fit,
       reference: get('reference'),
       debit,
       credit,
@@ -251,7 +270,15 @@ function readLine(line: PdfLine, page: number, columns: Column[], lastDate: stri
     const narrationOnly = columns.every((c, i) => c.role === 'narration' || cells[i].length === 0);
     return {
       kind: 'cont',
-      entry: { kind: 'cont', page, top: line.top, text, narration: get('narration'), narrationOnly },
+      entry: {
+        kind: 'cont',
+        page,
+        top: line.top,
+        text,
+        narration: get('narration'),
+        narrationFit: fit,
+        narrationOnly,
+      },
     };
   }
   return { kind: 'other' };
@@ -490,6 +517,76 @@ function splitGap(gap: Gap, mode: WrapMode, spacing: number): number {
   return k;
 }
 
+// --- joining wrapped narration -------------------------------------------------
+
+/** The widest any narration line runs: where the bank's renderer wraps. */
+function narrationWrapWidth(entries: Entry[]): number {
+  let width = 0;
+  for (const e of entries) {
+    const fit = e.kind === 'anchor' ? e.inlineFit : e.narrationFit;
+    if (fit) width = Math.max(width, fit.end);
+  }
+  return width;
+}
+
+interface NarrationPart {
+  text: string;
+  fit: NarrationFit | null;
+}
+
+/** Room left at the end of a line, in points, before the wrap width. */
+function roomAfter(part: NarrationPart, wrapWidth: number): number {
+  return part.fit ? wrapWidth - part.fit.end : 0;
+}
+
+/**
+ * Whether the bank wraps narration at word boundaries (spaces, or after a
+ * hyphen). Such a renderer only breaks when the next word won't fit, so a
+ * break with room to spare for the next line's first word means the lines
+ * were cut some other way (mid-word, or at a fixed character count).
+ */
+function wrapsAtWords(rows: NarrationPart[][], wrapWidth: number): boolean {
+  let breaks = 0;
+  let contradictions = 0;
+  for (const parts of rows) {
+    for (let i = 1; i < parts.length; i++) {
+      const prev = parts[i - 1];
+      if (!prev.fit || prev.text.endsWith('-')) continue;
+      const firstWord = parts[i].text.match(/^[^\s-]*-?/)?.[0] ?? '';
+      const needed = (firstWord.length + 1) * prev.fit.charW;
+      breaks++;
+      if (roomAfter(prev, wrapWidth) > needed + 0.5 * prev.fit.charW) contradictions++;
+    }
+  }
+  return breaks > 0 && contradictions <= Math.max(1, 0.05 * breaks);
+}
+
+/**
+ * Joins a row's narration lines. Some banks break a line wherever it fills
+ * the column, mid-word; others wrap at a space, leaving the line short. In a
+ * word-wrapped table, a line that stops well short of the widest line broke
+ * at a space and the next follows with one; a full line, or one ending in a
+ * separator, continues without.
+ */
+function joinNarration(parts: NarrationPart[], wrapWidth: number, wordWrapped: boolean): string {
+  let out = '';
+  let prev: NarrationPart | null = null;
+  for (const part of parts) {
+    if (prev) {
+      const wrappedAtSpace =
+        wordWrapped &&
+        prev.fit !== null &&
+        roomAfter(prev, wrapWidth) > 1.5 * prev.fit.charW &&
+        !/[-/:,.(]$/.test(prev.text) &&
+        !/^[-/:,.)]/.test(part.text);
+      out += wrappedAtSpace ? ' ' : '';
+    }
+    out += part.text;
+    prev = part;
+  }
+  return out;
+}
+
 // --- debits, credits and the balance walk -------------------------------------
 
 function extractFigure(lines: string[], re: RegExp): ParsedAmount | null {
@@ -513,9 +610,20 @@ export function parseStatement(doc: PdfDocumentText): ParseResult {
   const wrap = detectWrapMode(gaps, table.entries, table.spacing);
   for (const gap of gaps) {
     const s = splitGap(gap, wrap.mode, table.spacing);
-    if (gap.a) gap.a.after.push(...gap.lines.slice(0, s).map((l) => l.narration));
-    if (gap.b) gap.b.before.push(...gap.lines.slice(s).map((l) => l.narration));
+    if (gap.a) gap.a.after.push(...gap.lines.slice(0, s));
+    if (gap.b) gap.b.before.push(...gap.lines.slice(s));
   }
+  const narrationOf = (a: AnchorEntry): NarrationPart[] =>
+    [
+      ...a.before.map((l) => ({ text: l.narration, fit: l.narrationFit })),
+      { text: a.inline, fit: a.inlineFit },
+      ...a.after.map((l) => ({ text: l.narration, fit: l.narrationFit })),
+    ].filter((part) => part.text);
+  const wrapWidth = narrationWrapWidth(table.entries);
+  const wordWrapped = wrapsAtWords(
+    table.entries.filter((e): e is AnchorEntry => e.kind === 'anchor').map(narrationOf),
+    wrapWidth,
+  );
 
   const anchors = table.entries.filter((e): e is AnchorEntry => e.kind === 'anchor');
   const openingRow = anchors.find((a) => a.opening && a.balance);
@@ -556,7 +664,7 @@ export function parseStatement(doc: PdfDocumentText): ParseResult {
   };
   let drafts: Draft[] = [];
   for (const { anchor: a, si } of rowsInPrintOrder) {
-    const particulars = [...a.before, a.inline, ...a.after].filter(Boolean).join('');
+    const particulars = joinNarration(narrationOf(a), wrapWidth, wordWrapped);
     let amount: number | null = null;
     let type: TransactionType | null = null;
     if (a.debit && a.credit) {
@@ -679,7 +787,7 @@ export function parseStatement(doc: PdfDocumentText): ParseResult {
       date: a.date ?? '',
       particulars: d.particulars,
       matchKey: normalizeMatchKey(d.particulars),
-      counterparty: extractCounterparty(d.particulars),
+      counterparty: vendorName(d.particulars),
       amount: d.amount,
       type,
       category: 'Other',

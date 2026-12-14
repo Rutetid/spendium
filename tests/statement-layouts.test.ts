@@ -80,7 +80,7 @@ const FORMAT2_ROWS: RowSpec[] = [
 const FORMAT2_EXPECTED = [
   { date: '2026-09-01', type: 'debit', amount: 450, particulars: 'UPI/DR/624512345678/ZOMATO/zomato@hdfc' },
   { date: '2026-09-02', type: 'credit', amount: 2000, particulars: 'UPI/CR/624598765432/RAVI KUMAR/ravi@ybl' },
-  { date: '2026-09-03', type: 'credit', amount: 45000, particulars: 'NEFT/SALARY SEPT/ACMETECHNOLOGIES PVT LTD/N245262510' },
+  { date: '2026-09-03', type: 'credit', amount: 45000, particulars: 'NEFT/SALARY SEPT/ACME TECHNOLOGIES PVT LTD/N245262510' },
   { date: '2026-09-04', type: 'debit', amount: 5000, particulars: 'ATM WDL/LUCKNOW' },
   { date: '2026-09-05', type: 'debit', amount: 1234.56, particulars: 'UPI/DR/625012345111/BLINKIT/blinkit.payu@hdfc' },
   { date: '2026-09-06', type: 'debit', amount: 17.7, particulars: 'SMS CHARGES' },
@@ -357,5 +357,78 @@ test('format 2 as the real file prints it: "Amount(" + stray ")", amounts like 1
   );
   assert.equal(result.transactions[0].particulars, 'UPI/DR/624512345678/ZOMATO/zomato@hdfc');
   assert.equal(result.transactions[3].particulars, 'ATM WDL/LUCKNOW/LKO');
+  assertNoSecrets(result);
+});
+
+// --- word-wrapped descriptions: # | Date | Description | Chq/Ref. No. | Withdrawal (Dr.) | Deposit (Cr.) | Balance
+
+test('descriptions wrapped at spaces keep the space; wrapped after a hyphen they do not', () => {
+  const columns: ColumnSpec[] = [
+    { key: 'n', header: ['#'], x: 20, width: 14 },
+    { key: 'date', header: ['Date'], x: 40, width: 48 },
+    { key: 'desc', header: ['Description'], x: 92, width: 172 },
+    { key: 'ref', header: ['Chq/Ref. No.'], x: 268, width: 80 },
+    { key: 'debit', header: ['Withdrawal (Dr.)'], x: 352, width: 70, align: 'right' },
+    { key: 'credit', header: ['Deposit (Cr.)'], x: 426, width: 60, align: 'right' },
+    { key: 'balance', header: ['Balance'], x: 490, width: 60, align: 'right' },
+  ];
+  const rows: RowSpec[] = [
+    { n: '-', date: '-', desc: 'Opening Balance', ref: '-', debit: '-', credit: '-', balance: '1,000.00' },
+    {
+      n: '1',
+      date: '01 Nov 2026',
+      desc: ['Recd:IMPS/630500000100/PRIYA', 'S/KKBK/X1234/nov'],
+      ref: 'IMPS-630500000314',
+      credit: '5,000.00',
+      balance: '6,000.00',
+    },
+    {
+      n: '2',
+      date: '01 Nov 2026',
+      desc: ['UPI/RAVI', 'KUMAR/UBIN/478600000330/Payment from'],
+      ref: 'UPI-630500000534',
+      debit: '300.00',
+      balance: '5,700.00',
+    },
+    {
+      n: '3',
+      date: '01 Nov 2026',
+      desc: ['PCI/6318/EXAMPLESHOP.COM/+1855700000126/', '00:30 (Value Date: 02-Nov-26)'],
+      ref: '630500000194',
+      debit: '152.80',
+      balance: '5,547.20',
+    },
+    {
+      n: '4',
+      date: '02 Nov 2026',
+      desc: ['CHRG-POS TXN DECLINE FEE/31-10-', '26/XX6318/HELP (Value Date: 01-Nov-26)'],
+      debit: '29.50',
+      balance: '5,517.70',
+    },
+    {
+      n: '5',
+      date: '05 Nov 2026',
+      desc: ['NACH-MUT-DR-ACME INVEST TECH PR-', '9EHQ49KJ5OFQIB'],
+      ref: ['NACHDR051126011232', '88'],
+      debit: '2,000.00',
+      balance: '3,517.70',
+    },
+  ];
+  const result = parseStatement(buildStatement({ columns, rows, preamble: PREAMBLE, rowPadding: 3 }));
+  assert.equal(result.verified, true, dump(result));
+  assert.deepEqual(
+    result.transactions.map((t) => t.particulars),
+    [
+      'Recd:IMPS/630500000100/PRIYA S/KKBK/X1234/nov',
+      'UPI/RAVI KUMAR/UBIN/478600000330/Payment from',
+      'PCI/6318/EXAMPLESHOP.COM/+1855700000126/00:30 (Value Date: 02-Nov-26)',
+      'CHRG-POS TXN DECLINE FEE/31-10-26/XX6318/HELP (Value Date: 01-Nov-26)',
+      'NACH-MUT-DR-ACME INVEST TECH PR-9EHQ49KJ5OFQIB',
+    ],
+  );
+  assert.deepEqual(
+    result.transactions.map((t) => t.counterparty),
+    ['PRIYA S', 'RAVI KUMAR', 'EXAMPLESHOP.COM', null, 'ACME INVEST TECH'],
+  );
   assertNoSecrets(result);
 });
