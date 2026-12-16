@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "pnpm db:migrate",
     "dev": "next dev",
+    "prebuild": "pnpm db:migrate",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -11,7 +13,7 @@
     "db:start": "pg_ctl -D \"$HOME/.local/share/spendium/pgdata\" -l \"$HOME/.local/share/spendium/pgdata/logfile\" -o \"-p 5433 -k /tmp\" start",
     "db:stop": "pg_ctl -D \"$HOME/.local/share/spendium/pgdata\" stop",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "node --env-file-if-exists=.env --import tsx scripts/migrate.ts",
     "db:seed": "node --env-file=.env --import tsx scripts/seed.ts",
     "db:cleanup-expired": "node --env-file=.env --import tsx scripts/cleanup-expired.ts"
   },
