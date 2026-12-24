@@ -1,7 +1,7 @@
 'use client';
 
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowRight, Check, ChevronDown, FileText, RotateCcw, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, FileText, Lock, RotateCcw, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from 'cn';
@@ -27,7 +27,9 @@ type Phase =
   | { kind: 'idle' }
   | { kind: 'working'; file: File; stage: Stage; counts: Counts; startedAt: number }
   | { kind: 'done'; file: File; result: UploadResult; counts: Counts }
-  | { kind: 'error'; file: File; error: UploadError; counts: Counts };
+  | { kind: 'error'; file: File; error: UploadError; counts: Counts }
+  /** The PDF is encrypted: ask for its password, then send the file again. */
+  | { kind: 'locked'; file: File; wrong: boolean };
 
 const STAGES: { key: Stage; label: string; during: string; detail: (c: Counts) => string | null }[] = [
   {
@@ -72,7 +74,7 @@ export function UploadFlow({ onFinished }: { onFinished?: () => void }) {
     };
   }, []);
 
-  const start = async (file: File) => {
+  const start = async (file: File, password?: string) => {
     const counts: Counts = {};
     setPhase({ kind: 'working', file, stage: 'reading', counts, startedAt: Date.now() });
     try {
@@ -80,7 +82,7 @@ export function UploadFlow({ onFinished }: { onFinished?: () => void }) {
         if ('total' in event) counts.total = event.total;
         if ('matched' in event) counts.matched = event.matched;
         setPhase((p) => (p.kind === 'working' ? { ...p, stage: event.stage, counts: { ...counts } } : p));
-      });
+      }, password);
       const app = useAppStore.getState();
       app.addTransactions(result.transactions);
       app.markChanged(result.transactions.map((t) => t.id));
@@ -95,6 +97,11 @@ export function UploadFlow({ onFinished }: { onFinished?: () => void }) {
         error instanceof UploadError
           ? error
           : new UploadError('The upload didn’t reach the server. Check your connection and try again.', 0, null);
+      if (err.code === 'password_required' || err.code === 'password_incorrect') {
+        // Asking is the next step, not a failure, so no toast if the dialog closed.
+        setPhase({ kind: 'locked', file, wrong: err.code === 'password_incorrect' });
+        return;
+      }
       if (!mounted.current) notify(`${file.name} didn’t upload`, { description: err.message, tone: 'error' });
       setPhase({ kind: 'error', file, error: err, counts: { ...counts } });
     }
@@ -113,6 +120,13 @@ export function UploadFlow({ onFinished }: { onFinished?: () => void }) {
         {phase.kind === 'working' && <Progress phase={phase} />}
         {phase.kind === 'done' && (
           <Summary phase={phase} onAnother={() => setPhase({ kind: 'idle' })} onFinished={onFinished} />
+        )}
+        {phase.kind === 'locked' && (
+          <PasswordPrompt
+            phase={phase}
+            onUnlock={(password) => start(phase.file, password)}
+            onAnother={() => setPhase({ kind: 'idle' })}
+          />
         )}
         {phase.kind === 'error' && (
           <Failure phase={phase} onRetry={() => start(phase.file)} onAnother={() => setPhase({ kind: 'idle' })} />
@@ -362,6 +376,69 @@ function Summary({
   );
 }
 
+/* ── Locked ────────────────────────────────────────────────────────────── */
+
+function PasswordPrompt({
+  phase,
+  onUnlock,
+  onAnother,
+}: {
+  phase: Extract<Phase, { kind: 'locked' }>;
+  onUnlock: (password: string) => void;
+  onAnother: () => void;
+}) {
+  const [password, setPassword] = useState('');
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!password) return;
+        const value = password;
+        setPassword('');
+        onUnlock(value);
+      }}
+    >
+      <FileLine file={phase.file} locked />
+      <p className="mt-5 text-[15px] font-medium">This statement is password-protected</p>
+      <p className="mt-1 max-w-md text-[13px] text-muted-foreground">
+        Banks usually send the password format in the email with the statement. It’s used once to open
+        the file and never stored.
+      </p>
+      <label htmlFor="statement-password" className="sr-only">
+        PDF password
+      </label>
+      <input
+        id="statement-password"
+        type="password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        autoComplete="off"
+        autoFocus
+        placeholder="PDF password"
+        aria-invalid={phase.wrong || undefined}
+        aria-describedby={phase.wrong ? 'statement-password-error' : undefined}
+        className={cn(
+          'mt-4 h-9 w-full max-w-xs rounded-md border bg-background px-3 text-[14px] outline-none transition-colors duration-[var(--duration-quick)] placeholder:text-subtle focus-visible:ring-3 focus-visible:ring-ring/50',
+          phase.wrong ? 'border-negative/60' : 'border-border-strong',
+        )}
+      />
+      {phase.wrong && (
+        <p id="statement-password-error" role="alert" className="mt-2 text-[13px] text-negative">
+          That password didn’t open it. Check it and try again.
+        </p>
+      )}
+      <div className="mt-5 flex flex-wrap gap-2">
+        <Button type="submit" disabled={!password}>
+          Unlock
+        </Button>
+        <Button type="button" variant="ghost" onClick={onAnother}>
+          Choose another file
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 /* ── Error ─────────────────────────────────────────────────────────────── */
 
 function Failure({
@@ -405,11 +482,13 @@ function FileLine({
   trailing,
   done,
   failed,
+  locked,
 }: {
   file: File;
   trailing?: string | null;
   done?: boolean;
   failed?: boolean;
+  locked?: boolean;
 }) {
   return (
     <div className="flex items-center gap-3 rounded-md border border-border bg-background/60 px-3 py-2.5">
@@ -420,6 +499,7 @@ function FileLine({
       </span>
       {done && <Check aria-label="Uploaded" className="size-3.5 shrink-0 text-series" strokeWidth={2.4} />}
       {failed && <X aria-label="Failed" className="size-3.5 shrink-0 text-negative" strokeWidth={2.4} />}
+      {locked && <Lock aria-label="Locked" className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={2} />}
     </div>
   );
 }

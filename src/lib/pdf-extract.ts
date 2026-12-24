@@ -57,6 +57,20 @@ export const RAW_TEXT_TTL_DAYS = 14;
 
 export class IngestionError extends Error {}
 
+/** The PDF is encrypted: no password was given, or the one given was wrong. */
+export class PdfPasswordError extends IngestionError {
+  constructor(readonly reason: 'required' | 'incorrect') {
+    super(
+      reason === 'required'
+        ? 'This PDF is password-protected. Enter its password to read it.'
+        : 'That password didn’t open this PDF.',
+    );
+  }
+}
+
+/** pdf.js PasswordResponses: 1 = NEED_PASSWORD, 2 = INCORRECT_PASSWORD. */
+const PDFJS_INCORRECT_PASSWORD = 2;
+
 interface PositionedItem extends PdfTextItem {
   y: number;
 }
@@ -105,18 +119,22 @@ function groupIntoLines(items: PositionedItem[], pageHeight: number): PdfLine[] 
 function toIngestionError(error: unknown): IngestionError {
   const name = error instanceof Error ? error.name : '';
   if (name === 'PasswordException') {
-    return new IngestionError(
-      'This PDF is password-protected — unlock it and try again.',
-    );
+    const code = (error as { code?: unknown }).code;
+    return new PdfPasswordError(code === PDFJS_INCORRECT_PASSWORD ? 'incorrect' : 'required');
   }
   return new IngestionError(
     "Couldn't read this PDF — the file may be corrupt or not a real PDF.",
   );
 }
 
-export async function extractText(data: Uint8Array): Promise<PdfDocumentText> {
+/**
+ * `password` opens an encrypted PDF. It is used only for this call and is
+ * never logged or stored.
+ */
+export async function extractText(data: Uint8Array, password?: string): Promise<PdfDocumentText> {
   const loadingTask = pdfjs.getDocument({
     data,
+    ...(password ? { password } : {}),
     standardFontDataUrl: STANDARD_FONT_DATA_URL,
     cMapUrl: CMAP_URL,
     cMapPacked: true,
@@ -127,8 +145,10 @@ export async function extractText(data: Uint8Array): Promise<PdfDocumentText> {
     try {
       pdf = await loadingTask.promise;
     } catch (error) {
-      console.error('[ingest] getDocument failed:', error);
-      throw toIngestionError(error);
+      const failure = toIngestionError(error);
+      // A locked PDF is expected, not a fault worth a stack trace.
+      if (!(failure instanceof PdfPasswordError)) console.error('[ingest] getDocument failed:', error);
+      throw failure;
     }
 
     const totalPages = pdf.numPages;

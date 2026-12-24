@@ -181,7 +181,7 @@ function HowItWorks() {
         />
 
         <ol className="mt-16 grid grid-cols-[minmax(0,1fr)] gap-px overflow-hidden rounded-[14px] border border-border bg-border md:grid-cols-2">
-          <Step n="1" title="Drop in the PDF" body="Text-based statements up to 4 MB. Scanned, corrupt or password-protected files get a plain explanation, not a guess.">
+          <Step n="1" title="Drop in the PDF" body="Text-based statements up to 4 MB. Locked PDFs just ask for their password; scanned or corrupt files get a plain explanation, not a guess.">
             <div className="flex items-center gap-3 rounded-[10px] border border-dashed border-border-strong px-4 py-4">
               <FileText className="size-5 text-subtle" strokeWidth={1.5} />
               <div className="min-w-0 flex-1">
@@ -455,9 +455,10 @@ function Faq() {
         <SectionHead index="05" label="Questions" title="Fair questions." />
         <Reveal className="border-t border-border">
           <FaqItem q="Which statements can I upload?">
-            Text-based PDF statements up to 4 MB. If a file is scanned,
-            password-protected or damaged, Spendium tells you which, instead of
-            returning half a ledger.
+            Text-based PDF statements up to 4 MB. If the PDF is
+            password-protected, Spendium asks for the password and uses it once.
+            If a file is scanned or damaged, Spendium tells you which, instead
+            of returning half a ledger.
           </FaqItem>
           <FaqItem q="Can the AI get my totals wrong?">
             Not the arithmetic. Every total, share and run rate is computed in

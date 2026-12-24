@@ -4,7 +4,7 @@ import { auth } from '@/lib/auth';
 import { categorizeTransactions, fillDailyExpenses } from '@/lib/llm-categorize';
 import { matchRules } from '@/lib/match-rules';
 import { parseStatement, StatementLayoutError } from '@/lib/parse-statement';
-import { extractText, IngestionError, RAW_TEXT_TTL_DAYS } from '@/lib/pdf-extract';
+import { extractText, IngestionError, PdfPasswordError, RAW_TEXT_TTL_DAYS } from '@/lib/pdf-extract';
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL } from '@/lib/upload-client';
 import { eq } from 'drizzle-orm';
 
@@ -22,10 +22,17 @@ export type UploadStage =
   | { stage: 'categorizing'; total: number; matched: number }
   | { stage: 'saving'; total: number };
 
+/** Machine-readable reason a client can act on (e.g. ask for a password). */
+export type UploadErrorCode = 'password_required' | 'password_incorrect';
+
+/** Longest password accepted; real statement passwords are short. */
+const MAX_PASSWORD_LENGTH = 256;
+
 class UploadFailure extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: UploadErrorCode,
   ) {
     super(message);
   }
@@ -65,6 +72,13 @@ export async function POST(req: Request) {
     );
   }
 
+  // Optional, for an encrypted PDF. Used once in memory; never logged or stored.
+  const rawPassword = form.get('password');
+  const password = typeof rawPassword === 'string' && rawPassword !== '' ? rawPassword : undefined;
+  if (password && password.length > MAX_PASSWORD_LENGTH) {
+    return Response.json({ error: 'That password is too long.' }, { status: 400 });
+  }
+
   /**  The upload lives only in memory for the lifetime of this request 
    *  it is never written to disk or any blob storage. */
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -85,10 +99,13 @@ export async function POST(req: Request) {
 
   if (!streaming) {
     try {
-      return Response.json(await ingest(bytes, userId, () => {}));
+      return Response.json(await ingest(bytes, userId, () => {}, password));
     } catch (error) {
       const failure = asFailure(error);
-      return Response.json({ error: failure.message }, { status: failure.status });
+      return Response.json(
+        { error: failure.message, ...(failure.code ? { code: failure.code } : {}) },
+        { status: failure.status },
+      );
     }
   }
 
@@ -97,11 +114,16 @@ export async function POST(req: Request) {
     async start(controller) {
       const send = (line: object) => controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
       try {
-        const result = await ingest(bytes, userId, send);
+        const result = await ingest(bytes, userId, send, password);
         send({ stage: 'done', result });
       } catch (error) {
         const failure = asFailure(error);
-        send({ stage: 'error', status: failure.status, error: failure.message });
+        send({
+          stage: 'error',
+          status: failure.status,
+          error: failure.message,
+          ...(failure.code ? { code: failure.code } : {}),
+        });
       } finally {
         controller.close();
       }
@@ -126,12 +148,20 @@ async function ingest(
   bytes: Uint8Array,
   userId: string,
   emit: (stage: UploadStage) => void,
+  password?: string,
 ) {
   emit({ stage: 'reading' });
   let extraction;
   try {
-    extraction = await extractText(bytes);
+    extraction = await extractText(bytes, password);
   } catch (error) {
+    if (error instanceof PdfPasswordError) {
+      throw new UploadFailure(
+        error.message,
+        422,
+        error.reason === 'required' ? 'password_required' : 'password_incorrect',
+      );
+    }
     if (error instanceof IngestionError) {
       throw new UploadFailure(error.message, 422);
     }

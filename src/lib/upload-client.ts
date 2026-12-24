@@ -53,7 +53,10 @@ export type UploadEvent =
   | { stage: 'categorizing'; total: number; matched: number }
   | { stage: 'saving'; total: number }
   | { stage: 'done'; result: UploadResult }
-  | { stage: 'error'; status: number; error: string };
+  | { stage: 'error'; status: number; error: string; code?: UploadErrorCode };
+
+/** Why an upload failed, when the client can do something specific about it. */
+export type UploadErrorCode = 'password_required' | 'password_incorrect';
 
 export class UploadError extends Error {
   constructor(
@@ -61,6 +64,7 @@ export class UploadError extends Error {
     readonly status: number,
     /** The stage that was running when it failed, if streaming had started. */
     readonly stage: UploadEvent['stage'] | null,
+    readonly code?: UploadErrorCode,
   ) {
     super(message);
   }
@@ -99,6 +103,8 @@ export function uploadErrorMessage(status: number, serverMessage: string): strin
 export async function uploadStatement(
   file: File,
   onStage: (event: Exclude<UploadEvent, { stage: 'done' | 'error' }>) => void,
+  /** For an encrypted PDF; sent once with the file, never kept. */
+  password?: string,
 ): Promise<UploadResult> {
   if (file.size > MAX_UPLOAD_BYTES) {
     throw new UploadError(
@@ -109,6 +115,7 @@ export async function uploadStatement(
   }
   const body = new FormData();
   body.append('file', file);
+  if (password) body.append('password', password);
   const res = await fetch('/api/upload', {
     method: 'POST',
     body,
@@ -116,7 +123,12 @@ export async function uploadStatement(
   });
   if (!res.ok || !res.body) {
     const json = await res.json().catch(() => null);
-    throw new UploadError(uploadErrorMessage(res.status, json?.error ?? 'Upload failed.'), res.status, null);
+    throw new UploadError(
+      uploadErrorMessage(res.status, json?.error ?? 'Upload failed.'),
+      res.status,
+      null,
+      json?.code,
+    );
   }
 
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -130,7 +142,7 @@ export async function uploadStatement(
     for (const event of events) {
       if (event.stage === 'done') return event.result;
       if (event.stage === 'error') {
-        throw new UploadError(uploadErrorMessage(event.status, event.error), event.status, last);
+        throw new UploadError(uploadErrorMessage(event.status, event.error), event.status, last, event.code);
       }
       last = event.stage;
       onStage(event);
