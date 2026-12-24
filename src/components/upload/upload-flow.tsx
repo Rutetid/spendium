@@ -1,11 +1,11 @@
 'use client';
 
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowRight, Check, ChevronDown, FileText, Lock, RotateCcw, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ExternalLink, FileText, Lock, RotateCcw, Sparkles, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from 'cn';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { reviewCounts } from '@/lib/dashboard';
 import { DURATION_BASE, EASE, EASE_BOUNCE } from '@/lib/motion';
 import { buildReviewQueue } from '@/lib/review-queue';
@@ -19,6 +19,9 @@ import {
   type UploadResult,
 } from '@/lib/upload-client';
 import { useAppStore } from '@/store/use-app-store';
+
+/** A made-up statement (scripts/make-sample-statement.ts) for trying the app. */
+const SAMPLE_STATEMENT_URL = '/sample-statement.pdf';
 
 type Stage = Exclude<UploadEvent['stage'], 'done' | 'error'>;
 type Counts = { total?: number; matched?: number };
@@ -142,7 +145,25 @@ function DropZone({ onFile }: { onFile: (file: File) => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
+  const [fetchingSample, setFetchingSample] = useState(false);
   const reduced = useReducedMotion();
+
+  // For people trying Spendium without their own statement: the same upload,
+  // with a made-up statement served from /public.
+  const loadSample = async () => {
+    setFetchingSample(true);
+    try {
+      const res = await fetch(SAMPLE_STATEMENT_URL);
+      if (!res.ok) throw new Error(String(res.status));
+      const blob = await res.blob();
+      setRefused(null);
+      onFile(new File([blob], 'sample-statement.pdf', { type: 'application/pdf' }));
+    } catch {
+      setRefused('Couldn’t load the sample statement. Check your connection and try again.');
+    } finally {
+      setFetchingSample(false);
+    }
+  };
 
   const accept = (file: File | undefined) => {
     if (!file) return;
@@ -212,6 +233,40 @@ function DropZone({ onFile }: { onFile: (file: File) => void }) {
           e.target.value = '';
         }}
       />
+      <div className="mt-4 flex items-center gap-3 text-[11px] uppercase tracking-[0.08em] text-subtle">
+        <span className="h-px flex-1 bg-border" />
+        or
+        <span className="h-px flex-1 bg-border" />
+      </div>
+      <div className="mt-4 flex items-start gap-3 rounded-lg border border-border bg-raised/50 p-4">
+        <span
+          aria-hidden
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft text-accent"
+        >
+          <Sparkles className="size-4" strokeWidth={1.8} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] font-medium">Try it with a sample statement</p>
+          <p className="mt-0.5 text-[12px] text-muted-foreground">
+            Two months of made-up transactions from a fictional bank. No statement of your own needed.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={loadSample} disabled={fetchingSample}>
+              {fetchingSample ? 'Loading…' : 'Use the sample'}
+              {!fetchingSample && <ArrowRight className="size-3.5" />}
+            </Button>
+            <a
+              href={SAMPLE_STATEMENT_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+            >
+              Preview it
+              <ExternalLink className="size-3" />
+            </a>
+          </div>
+        </div>
+      </div>
       {refused && (
         <p role="alert" className="mt-3 text-[13px] text-muted-foreground">
           {refused}
