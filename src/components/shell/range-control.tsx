@@ -36,6 +36,9 @@ export function RangeControl({ compact = false }: { compact?: boolean }) {
       : monthFilter
         ? formatMonthLabel(monthFilter)
         : 'Full statement';
+  // Phones: the page title needs the room, so the button says just enough.
+  const shortLabel =
+    dateMode === 'custom' ? 'Custom' : monthFilter ? formatMonthLabel(monthFilter).split(' ')[0] : 'All';
 
   const invalid =
     dateMode === 'custom' &&
@@ -57,14 +60,16 @@ export function RangeControl({ compact = false }: { compact?: boolean }) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
+        aria-label={`Period: ${label}`}
         className={cn(
-          'pressable inline-flex h-8 items-center gap-2 rounded-md border border-border bg-surface px-2.5 text-[13px] text-foreground outline-none transition-[background-color,border-color] duration-150 hover:border-border-strong focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:border-border-strong aria-expanded:bg-raised',
+          'pressable inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-[13px] text-foreground outline-none transition-[background-color,border-color] duration-150 hover:border-border-strong focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:border-border-strong aria-expanded:bg-raised',
         )}
       >
         <CalendarRange className="size-4 text-muted-foreground" strokeWidth={1.6} />
-        <span className={cn('tabular-nums', compact && 'max-w-[9.5rem] truncate')}>
+        <span className={cn('tabular-nums', compact && 'hidden max-w-[9.5rem] truncate sm:inline')}>
           {label}
         </span>
+        {compact && <span className="tabular-nums sm:hidden">{shortLabel}</span>}
         <ChevronDown className="size-3.5 text-muted-foreground" strokeWidth={1.8} />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 gap-0 p-1.5">
