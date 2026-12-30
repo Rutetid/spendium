@@ -360,7 +360,7 @@ function HonestNumbers() {
             </div>
             <div className="divide-y divide-border">
               <Bucket label="Spent" note="Food, travel, shopping, bills" value="₹35,860" strong />
-              <Bucket label="Invested (net)" note="Deposits minus withdrawals" value="₹24,000" />
+              <Bucket label="Invested" note="Put in minus taken out" value="₹24,000" />
               <Bucket label="Neutral" note="Self-transfers and loans, kept aside" value="₹12,400" muted />
             </div>
             <div className="mt-2 grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-border bg-border">

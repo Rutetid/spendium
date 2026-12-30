@@ -93,6 +93,8 @@ export function ReviewScreen() {
     }, SAVED_HOLD_MS);
   };
 
+  const nothingElse = settleSuggestions.length === 0 && daily.length === 0 && transferSuggestions.length === 0;
+
   if (!hydrated) return <Skeleton className="h-[480px]" />;
 
   return (
@@ -108,7 +110,11 @@ export function ReviewScreen() {
                   <span className="text-muted-foreground">{breakdown(questions)}</span>
                 </>
               ) : (
-                <span className="text-muted-foreground">That&rsquo;s every vendor for now.</span>
+                <span className="text-muted-foreground">
+                  {skippedHere > 0
+                    ? `Only the ${skippedHere === 1 ? 'vendor' : `${skippedHere} vendors`} you skipped ${skippedHere === 1 ? 'is' : 'are'} left.`
+                    : 'That\u2019s every vendor for now.'}
+                </span>
               )}
             </p>
             <div className="mt-3 flex items-center gap-3">
@@ -120,6 +126,7 @@ export function ReviewScreen() {
               </div>
               <span className="text-[12px] text-muted-foreground tabular-nums">
                 {finished} of {total} answered
+                {skippedHere > 0 && ` · ${skippedHere} skipped`}
               </span>
             </div>
           </>
@@ -199,18 +206,19 @@ export function ReviewScreen() {
             ))}
           </AnimatePresence>
         </ol>
-      ) : settleSuggestions.length === 0 && daily.length === 0 && transferSuggestions.length === 0 ? (
-        <AllCaughtUp answered={finished} />
+      ) : nothingElse ? (
+        <AllCaughtUp answered={finished} skipped={skippedHere} onShowSkipped={unskipAll} />
       ) : null}
 
-      {(skippedHere > 0 || queue.overflow > 0) && (
+      {/* The empty state offers the skipped ones itself. */}
+      {((skippedHere > 0 && !(shown.length === 0 && nothingElse)) || queue.overflow > 0) && (
         <p className="mt-1 mb-6 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted-foreground">
           {queue.overflow > 0 && (
             <span>
               {queue.overflow} more {queue.overflow === 1 ? 'vendor' : 'vendors'} will appear as you answer these.
             </span>
           )}
-          {skippedHere > 0 && (
+          {skippedHere > 0 && !(shown.length === 0 && nothingElse) && (
             <button type="button" onClick={unskipAll} className="text-foreground hover:underline">
               Show {skippedHere} skipped
             </button>
@@ -296,21 +304,40 @@ function breakdown(q: ReviewQuestions): string {
   return `${parts.join(', ')}. Answer a vendor once and the next statement sorts itself.`;
 }
 
-function AllCaughtUp({ answered }: { answered: number }) {
+function AllCaughtUp({
+  answered,
+  skipped,
+  onShowSkipped,
+}: {
+  answered: number;
+  skipped: number;
+  onShowSkipped: () => void;
+}) {
+  const done =
+    answered > 0
+      ? `${answered} ${answered === 1 ? 'question' : 'questions'} answered. Spendium will sort those vendors on its own from now on.`
+      : 'Every vendor worth a rule is sorted. New questions show up here after your next upload.';
   return (
     <section className="flex flex-col items-center rounded-lg border border-border bg-surface px-6 py-12 text-center">
       <span className="mb-4 grid size-10 place-items-center rounded-full bg-series/15 text-series">
         <Check className="size-4.5" strokeWidth={2.4} />
       </span>
-      <h2 className="page-title text-[24px]">Nothing needs you</h2>
+      <h2 className="page-title text-[24px]">{skipped > 0 ? 'Only skipped ones left' : 'Nothing needs you'}</h2>
       <p className="mt-1.5 max-w-sm text-[13px] text-muted-foreground">
-        {answered > 0
-          ? `${answered} ${answered === 1 ? 'question' : 'questions'} answered. Spendium will sort those vendors on its own from now on.`
-          : 'Every vendor worth a rule is sorted. New questions show up here after your next upload.'}
+        {skipped > 0
+          ? `${answered > 0 ? `${answered} answered. ` : ''}You skipped ${skipped === 1 ? 'one vendor' : `${skipped} vendors`} for later; ${skipped === 1 ? 'it stays' : 'they stay'} unsorted until you answer.`
+          : done}
       </p>
-      <Link href="/dashboard" className={`${buttonVariants({ variant: 'outline' })} pressable mt-5`}>
-        Back to overview
-      </Link>
+      <div className="mt-5 flex flex-wrap justify-center gap-2">
+        {skipped > 0 && (
+          <button type="button" onClick={onShowSkipped} className={`${buttonVariants()} pressable`}>
+            Show {skipped === 1 ? 'it' : `all ${skipped}`}
+          </button>
+        )}
+        <Link href="/dashboard" className={`${buttonVariants({ variant: 'outline' })} pressable`}>
+          Back to overview
+        </Link>
+      </div>
     </section>
   );
 }

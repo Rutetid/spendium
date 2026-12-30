@@ -294,3 +294,23 @@ test('owed: a matching credit is suggested as the repayment, not used as a cover
   assert.deepEqual(first?.debitIds, [cafe.id]);
   assert.ok(rest.every((s) => !s.debitIds.includes(cafe.id)));
 });
+
+test('a gap under a rupee is a fee, not leftover: the group settles fully', () => {
+  const ticket = row({ id: 'irctc', amount: 3650.85, type: 'debit', settlementId: 's' });
+  const back = row({ id: 'back', amount: 3650, type: 'credit', settlementId: 's' });
+  const counted = countedAmounts([ticket, back]);
+  assert.equal(counted.get('irctc'), 0);
+  assert.equal(counted.get('back'), 0);
+  // The other way round too: 85 paise extra coming in isn't income.
+  const over = countedAmounts([
+    row({ id: 'p', amount: 3650, type: 'debit', settlementId: 't' }),
+    row({ id: 'c', amount: 3650.85, type: 'credit', settlementId: 't' }),
+  ]);
+  assert.equal(over.get('c'), 0);
+  // A real gap still counts.
+  const real = countedAmounts([
+    row({ id: 'p2', amount: 3650, type: 'debit', settlementId: 'u' }),
+    row({ id: 'c2', amount: 3000, type: 'credit', settlementId: 'u' }),
+  ]);
+  assert.equal(real.get('p2'), 650);
+});

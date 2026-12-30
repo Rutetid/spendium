@@ -18,6 +18,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from 'cn';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { AccountSelect } from './account-select';
 import { accountLabel, cleanAccountName } from '@/lib/accounts';
 import { reviewCounts } from '@/lib/dashboard';
 import { DURATION_BASE, EASE, EASE_BOUNCE } from '@/lib/motion';
@@ -223,6 +224,9 @@ function DropZone({ onFile }: { onFile: (file: File, options: UploadOptions) => 
 
   return (
     <div>
+      {accounts.length > 0 && (
+        <AccountSelect accounts={accounts} value={accountId} onChange={setAccountId} />
+      )}
       <motion.button
         type="button"
         onClick={() => inputRef.current?.click()}
@@ -268,24 +272,6 @@ function DropZone({ onFile }: { onFile: (file: File, options: UploadOptions) => 
           Read in memory and never stored. Personal details are removed before the text reaches the categoriser.
         </span>
       </motion.button>
-      {accounts.length > 0 && (
-        <div className="mt-3 flex items-center gap-2 text-[12px] text-muted-foreground">
-          <label htmlFor="upload-account">Account</label>
-          <select
-            id="upload-account"
-            value={accountId}
-            onChange={(e) => setAccountId(e.target.value)}
-            className="h-7 rounded-md border border-border bg-surface px-2 text-[12px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40"
-          >
-            <option value="">Detect from the statement</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {accountLabel(a)}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
       <input
         ref={inputRef}
         type="file"

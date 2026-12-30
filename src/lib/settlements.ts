@@ -30,6 +30,11 @@ export const SETTLEMENT_TAG = 'settlement';
 export type SettleStatus = 'settled' | 'unsettled' | null;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** A gap smaller than this between the two sides is a fee or rounding
+ * (₹3,650.85 ticket, ₹3,650 back), not money still owed: the group settles
+ * fully, so a "settled" payment never lingers in spending as ₹0.85. */
+export const SETTLE_TOLERANCE = 1;
 const owedOf = (r: SettleableRow) => (r.type === 'debit' ? Math.min(r.owedAmount ?? 0, r.amount) : 0);
 
 /**
@@ -62,7 +67,9 @@ export function countedAmounts(rows: readonly SettleableRow[]): Map<string, numb
     const c = credits.reduce((s, r) => s + r.amount, 0);
     const d = debits.reduce((s, r) => s + r.amount, 0);
     const owed = debits.reduce((s, r) => s + owedOf(r), 0);
-    const cover = Math.max(c, owed);
+    const raw = Math.max(c, owed);
+    // Within a rupee of the payments: fully covered, nothing left either side.
+    const cover = raw > 0 && Math.abs(raw - d) < SETTLE_TOLERANCE ? d : raw;
     if (cover === 0 || d === 0) {
       for (const r of group) counted.set(r.id, r.amount);
       continue;
@@ -70,7 +77,7 @@ export function countedAmounts(rows: readonly SettleableRow[]): Map<string, numb
     if (cover >= d) {
       // Every payment out is covered; money in beyond them still counts.
       for (const r of debits) counted.set(r.id, 0);
-      const leftover = Math.max(0, c - d);
+      const leftover = Math.abs(c - d) < SETTLE_TOLERANCE ? 0 : Math.max(0, c - d);
       for (const r of credits) counted.set(r.id, c > 0 ? round2((r.amount * leftover) / c) : 0);
     } else {
       // The money in is used up; the uncovered part of the payments counts.

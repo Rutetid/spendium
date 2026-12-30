@@ -7,8 +7,9 @@ import {
   useReducedMotion,
   useTransform,
 } from 'framer-motion';
-import { ArrowRight } from 'lucide-react';
+import { ArrowDownLeft, ArrowRight, ArrowUpRight } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { cn } from 'cn';
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
   type Bucket,
@@ -70,6 +71,7 @@ export function KpiRow() {
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border lg:grid-cols-4">
         <Kpi
           label="Income"
+          flow="in"
           value={k.income}
           onOpen={k.incomeCount > 0 ? openBuckets(['income'], 'counted as income') : undefined}
         >
@@ -79,6 +81,7 @@ export function KpiRow() {
         </Kpi>
         <Kpi
           label="Spent"
+          flow="out"
           value={k.spent}
           onOpen={
             k.spentCount + k.refundCount > 0
@@ -94,24 +97,35 @@ export function KpiRow() {
             plural(k.spentCount, 'payment')
           )}
         </Kpi>
+        {/* No minus signs on the cards: like Spent, the label says which way
+            the money went and the figure is always a size. */}
         <Kpi
-          label="Invested (net)"
-          value={k.invested}
+          label={k.invested < 0 ? 'Withdrawn' : 'Invested'}
+          // Invested left your account; withdrawn came back into it.
+          flow={k.invested < 0 ? 'in' : 'out'}
+          value={Math.abs(k.invested)}
           onOpen={
-            k.investedCount > 0 ? openBuckets(['invested'], 'into or out of investments') : undefined
+            k.investedCount > 0
+              ? openBuckets(['invested'], 'for investments: Out is money put in, In is money taken out')
+              : undefined
           }
         >
-          {k.investedCount > 0 ? (
-            <>
-              {compact(k.investedOut)} in · {compact(k.investedIn)} out
-            </>
-          ) : (
-            'No investment activity'
-          )}
+          {k.investedCount === 0
+            ? 'No investment activity'
+            : k.investedIn > 0
+              ? `${compact(k.investedOut)} put in · ${compact(k.investedIn)} taken out`
+              : `${compact(k.investedOut)} put in`}
         </Kpi>
-        <Kpi label="Left over" value={k.leftOver}>
+        <Kpi
+          label={k.leftOver < 0 ? 'Overspent' : 'Left over'}
+          flow={k.leftOver < 0 ? 'out' : 'in'}
+          value={Math.abs(k.leftOver)}
+        >
           {k.leftOver < 0
-            ? 'More out than in'
+            ? // A percentage only reads well while it's a fraction of income.
+              k.income > 0 && -k.leftOver <= k.income
+              ? `${formatNumber((-k.leftOver / k.income) * 100, 0)}% more than came in`
+              : 'More out than in'
             : k.income > 0
               ? `${formatNumber((k.leftOver / k.income) * 100, 0)}% of income`
               : 'Income − spent − invested'}
@@ -130,13 +144,28 @@ export function KpiRow() {
   );
 }
 
+/** ↙ money into your account, ↗ money out of it, beside the label. Green only for in. */
+function FlowArrow({ flow }: { flow: 'in' | 'out' }) {
+  const Icon = flow === 'in' ? ArrowDownLeft : ArrowUpRight;
+  return (
+    <Icon
+      aria-hidden
+      className={cn('size-3.5 shrink-0', flow === 'in' ? 'text-positive' : 'text-subtle')}
+      strokeWidth={2}
+    />
+  );
+}
+
 function Kpi({
   label,
+  flow,
   value,
   onOpen,
   children,
 }: {
   label: string;
+  /** Which way the money moved for your account: the figure itself is always a size. */
+  flow: 'in' | 'out';
   value: number;
   /** When set, the card is a button that opens its rows. */
   onOpen?: () => void;
@@ -147,17 +176,18 @@ function Kpi({
     <>
       <p className="flex items-center gap-1 text-[13px] text-muted-foreground">
         {label}
+        <FlowArrow flow={flow} />
         {onOpen && (
           <ArrowRight
             aria-hidden
-            className="size-3 -translate-x-0.5 opacity-0 transition-[opacity,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100"
+            className="ml-auto size-3 -translate-x-0.5 opacity-0 transition-[opacity,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100"
           />
         )}
       </p>
       <p
         ref={ref}
         className="figure mt-1.5 text-[26px] leading-none lg:text-[32px]"
-        aria-label={formatInr(value)}
+        aria-label={`${formatInr(value)} ${flow === 'in' ? 'in' : 'out'}`}
       >
         <motion.span>{whole}</motion.span>
         <motion.span className="text-[0.55em] text-subtle">{paise}</motion.span>
@@ -187,7 +217,8 @@ function Change({ pct }: { pct: number }) {
   const down = pct < 0;
   return (
     <span className={down ? 'text-positive' : undefined}>
-      {down ? '↓' : '↑'} {formatNumber(Math.abs(pct), 0)}% vs previous period
+      {/* Words, not ↑/↓: arrows on these cards mean money in or out. */}
+      {formatNumber(Math.abs(pct), 0)}% {down ? 'less' : 'more'} than last period
     </span>
   );
 }

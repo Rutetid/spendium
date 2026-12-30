@@ -157,7 +157,7 @@ export function HeroDemo() {
           <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-border bg-border md:grid-cols-4">
             <Kpi label="Income" value={65000} />
             <Kpi label="Spent" value={applied ? 35860 : 41860} live={applied} />
-            <Kpi label="Invested (net)" value={applied ? 24000 : 18000} live={applied} />
+            <Kpi label="Invested" value={applied ? 24000 : 18000} live={applied} />
             <Kpi label="Left over" value={5140} />
           </div>
 
