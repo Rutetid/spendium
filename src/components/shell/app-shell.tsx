@@ -1,12 +1,11 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { cn } from 'cn';
 import { UploadDialog } from '@/components/upload-dialog';
 import { DESKTOP_QUERY, useMediaQuery, useMounted } from '@/hooks/use-media-query';
-import { reviewCounts } from '@/lib/dashboard';
-import { useAppStore } from '@/store/use-app-store';
+import { useReviewQuestions } from '@/hooks/use-review-questions';
 import { useChatStore } from '@/store/use-chat-store';
 import { useDashboardStore } from '@/store/use-dashboard-store';
 import { AppRail } from './app-rail';
@@ -44,12 +43,8 @@ export function AppShell({
   );
   const [uploadOpen, setUploadOpen] = useState(false);
 
-  const transactions = useAppStore((s) => s.transactions);
-  const rules = useAppStore((s) => s.rules);
-  const reviewCount = useMemo(
-    () => reviewCounts(transactions, rules).needsReview,
-    [transactions, rules],
-  );
+  // Questions waiting in Review, the same number Review and the overview banner show.
+  const reviewCount = useReviewQuestions().open;
 
   const openCopilot = useCallback(() => {
     if (isDesktop) setCopilotOpen(true);

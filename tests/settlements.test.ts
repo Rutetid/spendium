@@ -24,6 +24,7 @@ function row(overrides: Partial<Transaction> & { amount: number; type: 'debit' |
     date: '2026-11-10',
     particulars: 'UPI/SOMEONE/BANK/1',
     category: 'Other',
+    categorySource: 'auto',
     tags: [],
     isClarificationNeeded: false,
     userNotes: null,

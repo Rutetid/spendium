@@ -16,6 +16,9 @@ import { user } from './auth';
 export type TransactionType = 'debit' | 'credit';
 export type RuleDirection = 'any' | 'debit' | 'credit';
 export type RuleMode = 'categorize' | 'ask';
+/** Who decided a row's category: the categoriser, a rule, or the user by hand.
+ * Vendor-wide answers never overwrite a 'you' row. */
+export type CategorySource = 'auto' | 'rule' | 'you';
 
 /**
  * A bank account the user uploads statements for. Only the bank (IFSC
@@ -114,6 +117,7 @@ export const transactions = pgTable(
     amount: doublePrecision('amount').notNull(),
     type: text('type').$type<TransactionType>().notNull(),
     category: text('category').$type<CategoryType | null>(),
+    categorySource: text('category_source').$type<CategorySource>().notNull().default('auto'),
     tags: text('tags').array().notNull().default([]),
     isClarificationNeeded: boolean('is_clarification_needed')
       .notNull()

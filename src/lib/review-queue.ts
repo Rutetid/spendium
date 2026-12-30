@@ -10,6 +10,9 @@ import { prettyVendor } from './vendor';
  * The Review screen's queue: rows that need a human, grouped by vendor so
  * one answer (saved as a rule) settles every payment to that vendor.
  *
+ * Money out to a vendor and money in from them are separate questions:
+ * paying Jayshree back and Jayshree paying you are different things.
+ *
  * A vendor is "worth a rule" when it repeats or is big: 3+ payments, or
  * ₹1,000+ in total, or any single payment of ₹2,000+. Those are the top of
  * the queue, biggest rupee total first, capped at 10, so it fits one
@@ -21,8 +24,12 @@ import { prettyVendor } from './vendor';
 export const WORTH_A_RULE = { minCount: 3, minTotal: 1000, minSingle: 2000, limit: 10 } as const;
 
 export interface VendorGroup {
+  /** Pattern and direction: one question per vendor per way the money moves. */
+  key: string;
   /** Normalised vendor text: the rule pattern this group would save. */
   pattern: string;
+  /** Money out to them, or in from them: separate answers (see lib/vendor-answer). */
+  direction: 'debit' | 'credit';
   vendor: string;
   rows: Transaction[];
   count: number;
@@ -58,6 +65,8 @@ export function buildReviewQueue(
 
   for (const row of rows) {
     const state = reviewState(row, rules);
+    // Settled and transfer rows are accounted for already.
+    if (row.settlementId || row.transferId) continue;
     if (state === 'applied') continue;
     const vendor = prettyVendor(row.particulars);
     const pattern = normalizeMatchKey(vendor);
@@ -67,10 +76,13 @@ export function buildReviewQueue(
       loose.push(row);
       continue;
     }
-    let group = groups.get(pattern);
+    const key = `${pattern}:${row.type}`;
+    let group = groups.get(key);
     if (!group) {
       group = {
+        key,
         pattern,
+        direction: row.type,
         vendor,
         rows: [],
         count: 0,
@@ -81,7 +93,7 @@ export function buildReviewQueue(
         firstDate: row.date,
         lastDate: row.date,
       };
-      groups.set(pattern, group);
+      groups.set(key, group);
     }
     group.rows.push(row);
     group.count += 1;

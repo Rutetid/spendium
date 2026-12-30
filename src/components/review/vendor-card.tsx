@@ -18,6 +18,14 @@ import type { VendorGroup } from '@/lib/review-queue';
 export interface Answer {
   category: CategoryType;
   changed: number;
+  /** The vendor had been sorted differently before: new payments will ask. */
+  varies: boolean;
+}
+
+/** Payments to and from a person (a UPI handle, not a shop) can be anything:
+ * offer "it varies" and "it's my own account" beside the categories. */
+function looksLikePerson(group: VendorGroup): boolean {
+  return group.guess === null || group.guess === 'Peer Transfers' || group.guess === 'Income';
 }
 
 /**
@@ -30,13 +38,14 @@ export function VendorCard({
   answer,
   onAnswered,
   onSkip,
-  onUndone,
+  onVaries,
 }: {
   group: VendorGroup;
   answer: Answer | null;
   onAnswered: (group: VendorGroup, answer: Answer) => void;
   onSkip: (group: VendorGroup) => void;
-  onUndone: () => void;
+  /** "It varies": sort these one by one in Transactions. */
+  onVaries: (group: VendorGroup) => void;
 }) {
   const save = useSaveRule();
   const [open, setOpen] = useState(false);
@@ -44,11 +53,16 @@ export function VendorCard({
   const choose = (category: CategoryType) => {
     if (category === 'Unknown' || save.isPending) return;
     save.mutate(
-      { vendorPattern: group.pattern, category },
+      {
+        vendorPattern: group.pattern,
+        category,
+        direction: group.direction,
+        rowIds: group.rows.map((row) => row.id),
+      },
       {
         onSuccess: (data) => {
-          onAnswered(group, { category, changed: data.transactions.length });
-          offerUndo(group.vendor, category, data, onUndone);
+          onAnswered(group, { category, changed: data.transactions.length, varies: data.varies ?? false });
+          offerUndo(group, category, data);
         },
       },
     );
@@ -70,7 +84,8 @@ export function VendorCard({
         <div className="min-w-0">
           <h3 className="truncate text-[15px] font-medium">{group.vendor}</h3>
           <p className="mt-0.5 text-[12px] text-muted-foreground tabular-nums">
-            {group.count} {group.count === 1 ? 'payment' : 'payments'} · {formatInr(group.total)} · {span}
+            {group.count} {group.count === 1 ? 'payment' : 'payments'}{' '}
+            {group.direction === 'credit' ? 'from them' : 'to them'} · {formatInr(group.total)} · {span}
           </p>
           <p className="mt-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px]">
             <Reason group={group} />
@@ -136,6 +151,27 @@ export function VendorCard({
                     <ChevronDown className="size-3.5" />
                   </CategoryPicker>
                 )}
+                {looksLikePerson(group) && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={save.isPending}
+                      onClick={() => choose('Own Transfers')}
+                      title="Your own account at another bank: moves between your accounts count as neither spending nor income"
+                      className={cn(buttonVariants({ variant: 'ghost' }), 'pressable')}
+                    >
+                      It&rsquo;s my own account
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onVaries(group)}
+                      title="Sometimes a settlement, sometimes income, sometimes groceries: sort each payment on its own"
+                      className={cn(buttonVariants({ variant: 'ghost' }), 'pressable')}
+                    >
+                      It varies
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => onSkip(group)}
@@ -151,8 +187,10 @@ export function VendorCard({
 
       {answer ? (
         <p className="mt-3 text-[12px] text-muted-foreground">
-          {answer.changed} {answer.changed === 1 ? 'payment' : 'payments'} updated. Future statements will sort{' '}
-          {group.vendor} the same way.
+          {answer.changed} {answer.changed === 1 ? 'payment' : 'payments'} updated.{' '}
+          {answer.varies
+            ? `${group.vendor} has been sorted differently before, so new payments will come here to ask.`
+            : `Future statements will sort ${group.vendor} the same way.`}
         </p>
       ) : (
         <div className="mt-3">
@@ -189,24 +227,17 @@ export function VendorCard({
   );
 }
 
-/** A Review answer can be taken back unless it only added an alternate to
- * an existing rule (that alternate is settled on the Rules screen instead). */
-function offerUndo(vendor: string, category: CategoryType, write: RuleWrite, onUndone: () => void) {
-  const undoable = write.action !== 'append-alternate';
-  notify(`${vendor} is ${category}`, {
-    description:
-      write.action === 'append-alternate'
-        ? 'Your rules now disagree about it, so it’s flagged on the Rules screen.'
-        : `${write.transactions.length} ${write.transactions.length === 1 ? 'payment' : 'payments'} updated, and future ones will follow.`,
-    undo: undoable
-      ? () =>
-          undoRuleWrite(write)
-            .then(() => {
-              onUndone();
-              notify(`Undone: ${vendor} is back in Review`);
-            })
-            .catch((error: Error) => notify('Couldn’t undo', { description: error.message, tone: 'error' }))
-      : undefined,
+/** Every Review answer can be taken back: the rule changes and the rows. */
+function offerUndo(group: VendorGroup, category: CategoryType, write: RuleWrite) {
+  const n = write.transactions.length;
+  notify(`${group.vendor} is ${category}`, {
+    description: write.varies
+      ? `Sorted differently before, so ${n === 1 ? 'this payment' : `these ${n}`} changed and new ones will ask.`
+      : `${n} ${n === 1 ? 'payment' : 'payments'} updated, and future ones will follow.`,
+    undo: () =>
+      undoRuleWrite(write)
+        .then(() => notify(`Undone: ${group.vendor} is back in Review`))
+        .catch((error: Error) => notify('Couldn’t undo', { description: error.message, tone: 'error' })),
   });
 }
 

@@ -3,21 +3,20 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Check } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { cn } from 'cn';
 import { useOpenInLedger } from '@/components/overview/panel';
 import { SettleCard } from '@/components/review/settle-card';
 import { TransferCard } from '@/components/review/transfer-card';
 import { VendorCard, type Answer } from '@/components/review/vendor-card';
+import { buttonVariants } from '@/components/ui/button';
 import type { Transaction } from '@/db/schema';
+import { useReviewQuestions, type ReviewQuestions } from '@/hooks/use-review-questions';
 import { useTransactionEdits } from '@/hooks/use-transaction-edits';
 import { isSmallUpiDebit } from '@/lib/categories';
-import { buttonVariants } from '@/components/ui/button';
 import { formatInr } from '@/lib/format';
 import { DURATION_FAST, EASE } from '@/lib/motion';
-import { normalizeMatchKey } from '@/lib/parse-statement';
-import { buildReviewQueue, type VendorGroup } from '@/lib/review-queue';
-import { suggestTransfers } from '@/lib/own-transfers';
-import { suggestSettlements } from '@/lib/settlements';
+import type { VendorGroup } from '@/lib/review-queue';
 import { useAppStore } from '@/store/use-app-store';
 import { useReviewStore, useSettlementDismissals, useTransferDismissals } from '@/store/use-review-store';
 import { Skeleton } from './screen-states';
@@ -49,78 +48,48 @@ function dailyCandidates(rows: readonly Transaction[]): Transaction[] {
 export function ReviewScreen() {
   const hydrated = useAppStore((s) => s.hydrated);
   const transactions = useAppStore((s) => s.transactions);
-  const rules = useAppStore((s) => s.rules);
-  const skipped = useReviewStore((s) => s.skipped);
+  const accounts = useAppStore((s) => s.accounts);
   const skip = useReviewStore((s) => s.skip);
   const unskipAll = useReviewStore((s) => s.unskipAll);
+  const progressBase = useReviewStore((s) => s.progressBase);
+  const noteRemaining = useReviewStore((s) => s.noteRemaining);
   const open = useOpenInLedger();
-  const dismissed = useSettlementDismissals((s) => s.dismissed);
   const dismiss = useSettlementDismissals((s) => s.dismiss);
-  const accounts = useAppStore((s) => s.accounts);
-  const transferDismissed = useTransferDismissals((s) => s.dismissed);
   const dismissTransfer = useTransferDismissals((s) => s.dismiss);
+  const questions = useReviewQuestions();
+  const { queue, settlements: settleSuggestions, transfers: transferSuggestions } = questions;
+  const [settleShown, setSettleShown] = useState(MAX_SETTLE_CARDS);
 
   const byId = useMemo(() => new Map(transactions.map((row) => [row.id, row])), [transactions]);
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
-  // Only worth asking once there's more than one account to move money between.
-  const transferSuggestions = useMemo(
-    () => (accounts.length > 1 ? suggestTransfers(transactions, accounts, new Set(transferDismissed)) : []),
-    [transactions, accounts, transferDismissed],
-  );
-  // Rows already asked about as a transfer aren't offered as a settlement too.
-  const inTransferCards = useMemo(
-    () =>
-      new Set(
-        transferSuggestions.flatMap((t) => (t.kind === 'pair' ? [t.rowId, ...t.candidateIds] : [t.rowId])),
-      ),
-    [transferSuggestions],
-  );
-  const settleSuggestions = useMemo(() => {
-    // Credits from people with an "always ask" rule are the likeliest covers.
-    const askPatterns = rules
-      .filter((rule) => rule.mode === 'ask' && rule.direction !== 'debit')
-      .map((rule) => rule.vendorPattern);
-    const prefer = new Set(
-      transactions
-        .filter(
-          (row) =>
-            row.type === 'credit' &&
-            askPatterns.some((p) => normalizeMatchKey(row.particulars).includes(p)),
-        )
-        .map((row) => row.id),
-    );
-    return suggestSettlements(
-      transactions.filter((row) => !inTransferCards.has(row.id)),
-      new Set(dismissed),
-      prefer,
-    );
-  }, [transactions, rules, dismissed, inTransferCards]);
   const daily = useMemo(() => dailyCandidates(transactions), [transactions]);
 
-
-  const queue = useMemo(() => buildReviewQueue(transactions, rules), [transactions, rules]);
   // Answered groups leave the queue as soon as the store updates; keep a
   // snapshot on screen while the "Saved" confirmation shows.
   const [answered, setAnswered] = useState<Map<string, { group: VendorGroup; answer: Answer }>>(new Map());
-  const [doneCount, setDoneCount] = useState(0);
 
-  const live = queue.vendors.filter((g) => !skipped.has(g.pattern) && !answered.has(g.pattern));
+  const live = questions.vendors.filter((g) => !answered.has(g.key));
   const shown = [...live, ...[...answered.values()].map((a) => a.group)].sort(
     (a, b) => b.total - a.total || a.vendor.localeCompare(b.vendor),
   );
-  const skippedHere = queue.vendors.filter((g) => skipped.has(g.pattern)).length;
-  const finished = doneCount + answered.size;
-  const total = finished + live.length + skippedHere;
+  const skippedHere = questions.skippedVendors;
+
+  // Progress counts every kind of question; its total holds still while you
+  // answer (see progressBase), so "x of y" only ever moves x.
+  useEffect(() => {
+    if (hydrated) noteRemaining(questions.remaining);
+  }, [hydrated, questions.remaining, noteRemaining]);
+  const total = Math.max(progressBase, questions.remaining);
+  const finished = total - questions.remaining;
 
   const onAnswered = (group: VendorGroup, answer: Answer) => {
-    setAnswered((m) => new Map(m).set(group.pattern, { group, answer }));
+    setAnswered((m) => new Map(m).set(group.key, { group, answer }));
     setTimeout(() => {
       setAnswered((m) => {
         const next = new Map(m);
-        next.delete(group.pattern);
+        next.delete(group.key);
         return next;
       });
-      setDoneCount((n) => n + 1);
     }, SAVED_HOLD_MS);
   };
 
@@ -132,13 +101,11 @@ export function ReviewScreen() {
         {total > 0 ? (
           <>
             <p className="text-[14px]">
-              {live.length > 0 ? (
+              {questions.open > 0 ? (
                 <>
-                  <span className="tabular-nums">{live.length}</span>{' '}
-                  {live.length === 1 ? 'vendor needs' : 'vendors need'} you.{' '}
-                  <span className="text-muted-foreground">
-                    Answer once and it becomes a rule, so the next statement sorts itself.
-                  </span>
+                  <span className="tabular-nums">{questions.open}</span>{' '}
+                  {questions.open === 1 ? 'question needs' : 'questions need'} you.{' '}
+                  <span className="text-muted-foreground">{breakdown(questions)}</span>
                 </>
               ) : (
                 <span className="text-muted-foreground">That&rsquo;s every vendor for now.</span>
@@ -182,12 +149,21 @@ export function ReviewScreen() {
             <span className="ml-2 tabular-nums">{settleSuggestions.length}</span>
           </h2>
           <ol className="flex flex-col gap-3">
-            {settleSuggestions.slice(0, MAX_SETTLE_CARDS).map((suggestion) => (
+            {settleSuggestions.slice(0, settleShown).map((suggestion) => (
               <li key={suggestion.creditId}>
                 <SettleCard suggestion={suggestion} byId={byId} onDismiss={dismiss} />
               </li>
             ))}
           </ol>
+          {settleSuggestions.length > settleShown && (
+            <button
+              type="button"
+              onClick={() => setSettleShown(settleSuggestions.length)}
+              className={cn(buttonVariants({ variant: 'ghost' }), 'pressable mt-2 text-muted-foreground')}
+            >
+              Show {settleSuggestions.length - settleShown} more
+            </button>
+          )}
         </section>
       )}
 
@@ -198,7 +174,7 @@ export function ReviewScreen() {
           <AnimatePresence initial={false}>
             {shown.map((group) => (
               <motion.li
-                key={group.pattern}
+                key={group.key}
                 layout="position"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -208,10 +184,16 @@ export function ReviewScreen() {
               >
                 <VendorCard
                   group={group}
-                  answer={answered.get(group.pattern)?.answer ?? null}
+                  answer={answered.get(group.key)?.answer ?? null}
                   onAnswered={onAnswered}
-                  onSkip={(g) => skip(g.pattern)}
-                  onUndone={() => setDoneCount((n) => Math.max(0, n - 1))}
+                  onSkip={(g) => skip(g.key)}
+                  onVaries={(g) => {
+                    skip(g.key);
+                    open.ids(
+                      g.rows.map((row) => row.id),
+                      `${g.direction === 'credit' ? 'from' : 'to'} ${g.vendor}: sort each one`,
+                    );
+                  }}
                 />
               </motion.li>
             ))}
@@ -302,6 +284,18 @@ function DailySweep({ rows }: { rows: Transaction[] }) {
   );
 }
 
+/** "3 vendors, 9 possible settlements": what the open questions are. */
+function breakdown(q: ReviewQuestions): string {
+  const parts = [
+    q.vendors.length > 0 && `${q.vendors.length} ${q.vendors.length === 1 ? 'vendor' : 'vendors'}`,
+    q.transfers.length > 0 &&
+      `${q.transfers.length} ${q.transfers.length === 1 ? 'move' : 'moves'} between your accounts`,
+    q.settlements.length > 0 &&
+      `${q.settlements.length} possible ${q.settlements.length === 1 ? 'settlement' : 'settlements'}`,
+  ].filter(Boolean);
+  return `${parts.join(', ')}. Answer a vendor once and the next statement sorts itself.`;
+}
+
 function AllCaughtUp({ answered }: { answered: number }) {
   return (
     <section className="flex flex-col items-center rounded-lg border border-border bg-surface px-6 py-12 text-center">
@@ -311,7 +305,7 @@ function AllCaughtUp({ answered }: { answered: number }) {
       <h2 className="page-title text-[24px]">Nothing needs you</h2>
       <p className="mt-1.5 max-w-sm text-[13px] text-muted-foreground">
         {answered > 0
-          ? `${answered} ${answered === 1 ? 'vendor' : 'vendors'} answered. Spendium will sort them on its own from now on.`
+          ? `${answered} ${answered === 1 ? 'question' : 'questions'} answered. Spendium will sort those vendors on its own from now on.`
           : 'Every vendor worth a rule is sorted. New questions show up here after your next upload.'}
       </p>
       <Link href="/dashboard" className={`${buttonVariants({ variant: 'outline' })} pressable mt-5`}>

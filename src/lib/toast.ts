@@ -10,6 +10,8 @@ export function notify(
     description?: string;
     undo?: () => void;
     tone?: 'error';
+    /** A second choice beside Undo ("Just this one"). Closes the toast. */
+    action?: { label: string; onClick: () => void };
     /** Runs when the toast goes for any reason (timeout, dismiss, Undo). */
     onClose?: () => void;
   } = {},
@@ -19,8 +21,19 @@ export function notify(
     description: options.description,
     type: options.tone,
     priority: options.tone === 'error' ? 'high' : 'low',
-    timeout: options.undo ? 8000 : 4000,
+    timeout: options.action ? 10000 : options.undo ? 8000 : 4000,
     onClose: options.onClose,
+    data: options.action
+      ? {
+          secondary: {
+            label: options.action.label,
+            onClick: () => {
+              options.action?.onClick();
+              toastManager.close(id);
+            },
+          },
+        }
+      : undefined,
     actionProps: options.undo
       ? {
           children: 'Undo',

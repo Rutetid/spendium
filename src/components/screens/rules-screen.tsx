@@ -12,7 +12,7 @@ import type { Rule } from '@/db/schema';
 import { useDeleteRule, useRuleBehaviour, useUpdateRule } from '@/hooks/use-rules';
 import type { CategoryType } from '@/lib/categories';
 import { matchedRulesFor } from '@/lib/dashboard';
-import { formatDay } from '@/lib/format';
+import { formatDay, localIsoDate } from '@/lib/format';
 import { EASE } from '@/lib/motion';
 import { notify } from '@/lib/toast';
 import { useAppStore } from '@/store/use-app-store';
@@ -178,7 +178,7 @@ function RuleRow({ rule, matchIds }: { rule: Rule; matchIds: string[] }) {
             <span>No payments yet</span>
           )}
           <span aria-hidden>·</span>
-          <span>Added {formatDay(new Date(rule.createdAt).toISOString().slice(0, 10))}</span>
+          <span>Added {formatDay(localIsoDate(new Date(rule.createdAt)))}</span>
         </p>
         <RuleBehaviour rule={rule} />
       </div>

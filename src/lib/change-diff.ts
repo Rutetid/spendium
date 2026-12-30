@@ -8,6 +8,8 @@ import type { CategoryType } from './categories';
  */
 type Tracked = Pick<Transaction, 'category' | 'isClarificationNeeded' | 'userNotes' | 'tags'> & {
   settlementId: string | null;
+  /** Older rows (stores persisted before the column) may lack it. */
+  categorySource?: Transaction['categorySource'];
 };
 
 export interface RowChange {
@@ -22,6 +24,7 @@ const tracked = (row: Transaction): Tracked => ({
   userNotes: row.userNotes ?? null,
   tags: row.tags,
   settlementId: row.settlementId ?? null,
+  categorySource: row.categorySource,
 });
 
 const sameTags = (a: readonly string[], b: readonly string[]) =>
@@ -38,6 +41,7 @@ export function diffTransactions(
     if (!old) continue;
     if (
       old.category !== row.category ||
+      old.categorySource !== row.categorySource ||
       old.isClarificationNeeded !== row.isClarificationNeeded ||
       (old.userNotes ?? null) !== (row.userNotes ?? null) ||
       !sameTags(old.tags, row.tags) ||
@@ -65,6 +69,7 @@ export interface ChangeSummary {
 
 const fieldsChanged = ({ before, after }: RowChange) =>
   before.category !== after.category ||
+  before.categorySource !== after.categorySource ||
   before.isClarificationNeeded !== after.isClarificationNeeded ||
   before.userNotes !== after.userNotes ||
   !sameTags(before.tags, after.tags);
@@ -112,6 +117,7 @@ export interface FieldUndo {
   isClarificationNeeded: boolean;
   userNotes: string | null;
   tags: string[];
+  categorySource?: Transaction['categorySource'];
 }
 
 /** Takes rows back out of a settlement (all of it, when it was new). */
@@ -140,7 +146,13 @@ export type UndoRequest = FieldUndo | UnsettleUndo | ResettleUndo;
 export function undoRequests(changes: readonly RowChange[]): UndoRequest[] {
   const groups = new Map<string, FieldUndo>();
   for (const { id, before } of changes.filter(fieldsChanged)) {
-    const key = JSON.stringify([before.category, before.isClarificationNeeded, before.userNotes, before.tags]);
+    const key = JSON.stringify([
+      before.category,
+      before.categorySource,
+      before.isClarificationNeeded,
+      before.userNotes,
+      before.tags,
+    ]);
     const group = groups.get(key);
     if (group) {
       group.ids.push(id);
@@ -151,6 +163,7 @@ export function undoRequests(changes: readonly RowChange[]): UndoRequest[] {
         isClarificationNeeded: before.isClarificationNeeded,
         userNotes: before.userNotes ?? null,
         tags: [...before.tags],
+        ...(before.categorySource ? { categorySource: before.categorySource } : {}),
       });
     }
   }

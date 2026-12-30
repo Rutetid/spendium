@@ -2,6 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
 import { settlements, transactions } from '@/db/schema';
 import { auth } from '@/lib/auth';
+import { joinSettlement, leaveSettlement } from '@/lib/settlement-fields';
 import { parseSettlementUpdate, settlementProblem } from '@/lib/settlement-request';
 
 export const runtime = 'nodejs';
@@ -56,7 +57,7 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/settlements/[i
       changed.push(
         ...(await tx
           .update(transactions)
-          .set({ settlementId: null })
+          .set(leaveSettlement())
           .where(
             and(
               inArray(transactions.id, parsed.removeIds),
@@ -71,7 +72,7 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/settlements/[i
       changed.push(
         ...(await tx
           .update(transactions)
-          .set({ settlementId: id })
+          .set(joinSettlement(id))
           .where(and(inArray(transactions.id, parsed.addIds), eq(transactions.userId, userId)))
           .returning()),
       );
@@ -100,7 +101,7 @@ export async function DELETE(req: Request, ctx: RouteContext<'/api/settlements/[
   const result = await db.transaction(async (tx) => {
     const released = await tx
       .update(transactions)
-      .set({ settlementId: null })
+      .set(leaveSettlement())
       .where(and(eq(transactions.settlementId, id), eq(transactions.userId, userId)))
       .returning();
     const [removed] = await tx

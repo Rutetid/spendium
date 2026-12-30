@@ -31,6 +31,22 @@ export function formatInrWhole(value: number): string {
   return `${sign}₹${rounded.toLocaleString('en-IN')}`;
 }
 
+/** Spendium reads Indian bank statements, so "today" on the server means
+ * today in India, not in UTC (a server on UTC is 5½ hours behind). */
+export const APP_TIME_ZONE = 'Asia/Kolkata';
+
+/** YYYY-MM-DD for the calendar day `date` falls on in `timeZone` (the
+ * runtime's own zone when omitted). Never `toISOString().slice(0, 10)`:
+ * that is the UTC day, which is yesterday from midnight to 5:30 am IST. */
+export function localIsoDate(date: Date, timeZone?: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
 export function formatDay(iso: string): string {
   const [, month, day] = iso.split('-');
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

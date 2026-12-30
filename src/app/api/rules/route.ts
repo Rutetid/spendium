@@ -1,21 +1,19 @@
-import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
-import { rules, transactions } from '@/db/schema';
-import { planRuleChange } from '@/lib/agent-plan';
 import { auth } from '@/lib/auth';
-import { parseRuleRequest, rowsMatchingPattern } from '@/lib/rule-request';
+import { parseRuleRequest } from '@/lib/rule-request';
+import { runVendorAnswer } from '@/lib/vendor-answer-server';
 
 export const runtime = 'nodejs';
 
 /**
- * Save "this vendor is always this category" from the Review screen, and
- * apply it to the rows already here. The rule change is planned by the same
- * `planRuleChange` the copilot's create_rule tool uses (insert, or record an
- * alternate on an existing rule; never overwrite). The rule write and the row
- * updates commit together.
+ * Answer "what is this vendor?" from Review, or from changing one row in
+ * Transactions, and apply it to the rows already here. The plan lives in
+ * lib/vendor-answer: one direction at a time; hand-set, settled and
+ * transfer rows untouched; a vendor that varies switches to "always ask"
+ * instead of being overwritten. Rule writes and row updates commit together.
  *
- * Returns { action, rule, transactions } where `transactions` are the rows
- * that changed, so the client can write them into the store and offer Undo.
+ * Returns { varies, mode, rule, rules, ruleUndo, transactions }: the rows
+ * that changed and how to take the rule changes back, for Undo.
  */
 export async function POST(req: Request) {
   const session = await auth.api.getSession({ headers: req.headers });
@@ -35,56 +33,17 @@ export async function POST(req: Request) {
   }
   const userId = session.user.id;
 
-  const result = await db.transaction(async (tx) => {
-    const existing = await tx.select().from(rules).where(eq(rules.userId, userId));
-    const plan = planRuleChange(existing, parsed.vendorPattern, parsed.category, parsed.direction);
-
-    let ruleId: string | null =
-      existing.find(
-        (r) => r.vendorPattern === plan.vendorPattern && r.direction === parsed.direction,
-      )?.id ?? null;
-    if (plan.action === 'insert') {
-      ruleId = crypto.randomUUID();
-      await tx.insert(rules).values({
-        id: ruleId,
-        userId,
-        vendorPattern: plan.vendorPattern,
-        category: plan.category,
-        direction: parsed.direction,
-        mode: parsed.mode,
-      });
-    } else if (plan.action === 'append-alternate') {
-      const current = existing.find((r) => r.id === plan.ruleId);
-      await tx
-        .update(rules)
-        .set({ alternates: [...(current?.alternates ?? []), plan.newAlternate] })
-        .where(and(eq(rules.id, plan.ruleId), eq(rules.userId, userId)));
-    }
-
-    // An "always ask" rule only shapes future uploads: rows already sorted stay.
-    const owned =
-      parsed.mode === 'ask'
-        ? []
-        : await tx
-            .select({ id: transactions.id, particulars: transactions.particulars, type: transactions.type })
-            .from(transactions)
-            .where(eq(transactions.userId, userId));
-    const ids = rowsMatchingPattern(owned, plan.vendorPattern, parsed.direction).map((row) => row.id);
-
-    const changed =
-      ids.length === 0
-        ? []
-        : await tx
-            .update(transactions)
-            .set({ category: parsed.category, isClarificationNeeded: false })
-            .where(and(inArray(transactions.id, ids), eq(transactions.userId, userId)))
-            .returning();
-
-    const [rule] = ruleId
-      ? await tx.select().from(rules).where(eq(rules.id, ruleId))
-      : [];
-    return { action: plan.action, rule: rule ?? null, transactions: changed };
-  });
+  const result = await db.transaction((tx) =>
+    runVendorAnswer(tx, userId, {
+      pattern: parsed.vendorPattern,
+      direction: parsed.direction,
+      category: parsed.category,
+      rowIds: parsed.rowIds,
+      pin: parsed.pin,
+      scope: parsed.scope,
+      mode: parsed.mode,
+    }),
+  );
 
   return Response.json(result);
 }

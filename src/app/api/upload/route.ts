@@ -387,6 +387,8 @@ async function ingest({ bytes, userId, emit, password, fileName, choice }: Inges
                 amount: t.amount,
                 type: t.type,
                 category: t.category,
+                // A rule decided it before the categoriser saw it.
+                categorySource: matched[i].category !== null ? ('rule' as const) : ('auto' as const),
                 tags: t.tags,
                 isClarificationNeeded: t.isClarificationNeeded,
                 userNotes: t.userNotes,

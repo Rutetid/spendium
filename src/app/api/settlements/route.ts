@@ -2,6 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
 import { settlements, transactions } from '@/db/schema';
 import { auth } from '@/lib/auth';
+import { joinSettlement } from '@/lib/settlement-fields';
 import { parseSettlementCreate, settlementProblem } from '@/lib/settlement-request';
 
 export const runtime = 'nodejs';
@@ -42,7 +43,7 @@ export async function POST(req: Request) {
       .returning();
     const changed = await tx
       .update(transactions)
-      .set({ settlementId: settlement!.id })
+      .set(joinSettlement(settlement!.id))
       .where(and(inArray(transactions.id, parsed.ids), eq(transactions.userId, userId)))
       .returning();
     return { settlement, transactions: changed };

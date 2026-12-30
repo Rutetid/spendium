@@ -89,7 +89,7 @@ function TrustLine({ total, needsReview, suggested }: { total: number; needsRevi
         </span>
         {needsReview > 0 && (
           <Link href="/dashboard/review" className="text-accent hover:text-accent/80">
-            {needsReview} need you
+            {needsReview} without a category
           </Link>
         )}
       </p>

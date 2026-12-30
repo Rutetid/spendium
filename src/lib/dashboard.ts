@@ -670,10 +670,13 @@ export function ruleMatchCounts(
 export type ReviewState = 'applied' | 'suggested' | 'unknown' | 'conflict';
 
 export function reviewState(
-  txn: Pick<Transaction, 'particulars' | 'isClarificationNeeded' | 'category'>,
+  txn: Pick<Transaction, 'particulars' | 'isClarificationNeeded' | 'category'> &
+    Partial<Pick<Transaction, 'settlementId' | 'transferId'>>,
   rules: readonly RuleRecord[],
 ): ReviewState {
   if (!txn.isClarificationNeeded) return 'applied';
+  // Settled money and own-account transfers are accounted for already.
+  if (txn.settlementId || txn.transferId) return 'applied';
   if (flagSource(txn, rules) === 'rule-conflict') return 'conflict';
   if (txn.category === null || txn.category === 'Unknown') return 'unknown';
   return 'suggested';

@@ -95,7 +95,7 @@ export async function releaseTransfers(
   if (ids.length === 0) return [];
   return db
     .update(transactions)
-    .set({ transferId: null, category: 'Unknown', isClarificationNeeded: true })
+    .set({ transferId: null, category: 'Unknown', categorySource: 'auto', isClarificationNeeded: true })
     .where(and(eq(transactions.userId, userId), inArray(transactions.transferId, ids)))
     .returning();
 }

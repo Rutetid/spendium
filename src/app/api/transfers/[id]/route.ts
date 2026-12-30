@@ -17,7 +17,7 @@ export async function DELETE(req: Request, ctx: RouteContext<'/api/transfers/[id
   const { id } = await ctx.params;
   const released = await db
     .update(transactions)
-    .set({ transferId: null, category: 'Unknown', isClarificationNeeded: true })
+    .set({ transferId: null, category: 'Unknown', categorySource: 'auto', isClarificationNeeded: true })
     .where(and(eq(transactions.transferId, id), eq(transactions.userId, session.user.id)))
     .returning();
   if (released.length === 0) {

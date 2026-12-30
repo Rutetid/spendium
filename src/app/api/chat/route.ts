@@ -18,6 +18,7 @@ import {
 } from '@/lib/agent-plan';
 import { CATEGORIES, type CategoryType } from '@/lib/categories';
 import { auth } from '@/lib/auth';
+import { APP_TIME_ZONE, localIsoDate } from '@/lib/format';
 import { sanitizeForLlm } from '@/lib/sanitize-for-llm';
 
 export const runtime = 'nodejs';
@@ -156,7 +157,7 @@ export async function POST(req: Request) {
         model,
         system: buildAgentSystemPrompt({
           rules: userRules,
-          today: new Date().toISOString().slice(0, 10),
+          today: localIsoDate(new Date(), APP_TIME_ZONE),
           transactionCount: scopeIds.length,
           scope: scopeRef.current,
           accounts: userAccounts,

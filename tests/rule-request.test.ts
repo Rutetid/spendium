@@ -8,8 +8,26 @@ test('parseRuleRequest: normalises the pattern like the matcher does', () => {
     vendorPattern: 'kanishkas',
     category: 'Food & Grocery',
     direction: 'any',
-    mode: 'categorize',
+    mode: undefined,
+    rowIds: [],
+    pin: false,
+    scope: 'auto',
   });
+});
+
+test('parseRuleRequest: the rows asked about, pinned, change-all scope', () => {
+  const parsed = parseRuleRequest({
+    vendorPattern: 'Singh J',
+    category: 'Peer Transfers',
+    direction: 'credit',
+    rowIds: ['a', 'a', 'b'],
+    pin: true,
+    scope: 'all',
+  });
+  assert.ok(parsed.ok);
+  assert.deepEqual(parsed.rowIds, ['a', 'b']);
+  assert.equal(parsed.pin, true);
+  assert.equal(parsed.scope, 'all');
 });
 
 test('parseRuleRequest: direction and ask mode', () => {

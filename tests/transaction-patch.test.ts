@@ -8,7 +8,7 @@ test('legacy { id, category } normalises to ids and clears the review flag', () 
     ok: true,
     ids: ['t1'],
     legacy: true,
-    update: { category: 'Food & Grocery', isClarificationNeeded: false },
+    update: { category: 'Food & Grocery', isClarificationNeeded: false, categorySource: 'you' },
   });
 });
 
@@ -26,7 +26,13 @@ test('an explicit flag wins over the category default (undo path)', () => {
     isClarificationNeeded: true,
   });
   assert.ok(r.ok);
-  assert.deepEqual(r.update, { category: 'Unknown', isClarificationNeeded: true });
+  assert.deepEqual(r.update, { category: 'Unknown', isClarificationNeeded: true, categorySource: 'you' });
+});
+
+test('an explicit category source wins over "you" (undo path)', () => {
+  const r = parseTransactionPatch({ ids: ['a'], category: 'Transport', categorySource: 'rule' });
+  assert.ok(r.ok);
+  assert.equal(r.update.categorySource, 'rule');
 });
 
 test('notes: trimmed, empty becomes null; tags keep their casing, case-insensitive dupes dropped', () => {

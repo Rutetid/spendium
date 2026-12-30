@@ -3,24 +3,16 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, X } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo } from 'react';
 import { EASE } from '@/lib/motion';
-import { buildReviewQueue } from '@/lib/review-queue';
-import { useAppStore } from '@/store/use-app-store';
+import { useReviewQuestions } from '@/hooks/use-review-questions';
 import { useReviewStore } from '@/store/use-review-store';
 
 /** The way back to open questions after the upload summary is gone. Quiet,
  * one line, dismissible for the session; brass because it needs you. */
 export function ReviewBanner() {
-  const transactions = useAppStore((s) => s.transactions);
-  const rules = useAppStore((s) => s.rules);
-  const skipped = useReviewStore((s) => s.skipped);
   const dismissed = useReviewStore((s) => s.bannerDismissed);
   const dismiss = useReviewStore((s) => s.dismissBanner);
-  const count = useMemo(
-    () => buildReviewQueue(transactions, rules).vendors.filter((g) => !skipped.has(g.pattern)).length,
-    [transactions, rules, skipped],
-  );
+  const count = useReviewQuestions().open;
   const visible = count > 0 && !dismissed;
 
   return (
@@ -35,9 +27,9 @@ export function ReviewBanner() {
         >
           <div className="mb-4 flex items-center gap-3 rounded-lg border border-accent/30 bg-accent-soft py-2 pr-2 pl-4 text-[13px]">
             <p className="min-w-0 flex-1">
-              <span className="tabular-nums">{count}</span> {count === 1 ? 'vendor' : 'vendors'} Spendium
-              couldn&rsquo;t place.{' '}
-              <span className="text-muted-foreground max-sm:hidden">Answer once and it remembers.</span>
+              <span className="tabular-nums">{count}</span> {count === 1 ? 'question' : 'questions'} for you
+              in Review.{' '}
+              <span className="text-muted-foreground max-sm:hidden">Answer a vendor once and it remembers.</span>
             </p>
             <Link
               href="/dashboard/review"

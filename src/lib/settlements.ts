@@ -21,6 +21,9 @@ export interface SettleableRow {
   settlementId: string | null;
 }
 
+/** The only tag a settled row carries. */
+export const SETTLEMENT_TAG = 'settlement';
+
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** For every row in a settlement: the part of its amount that still counts. */

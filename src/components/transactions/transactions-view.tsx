@@ -8,6 +8,7 @@ import { CategoryLabel } from '@/components/category-label';
 import { CategoryPicker } from '@/components/category-picker';
 import { Money } from '@/components/money';
 import { Checkbox } from '@/components/ui/checkbox';
+import { setCategoryFromRow } from '@/hooks/use-rules';
 import { settle, useTransactionEdits } from '@/hooks/use-transaction-edits';
 import type { CategoryType } from '@/lib/categories';
 import { dateFilteredRows, matchedRulesFor } from '@/lib/dashboard';
@@ -232,7 +233,7 @@ function DesktopRow({ row, ruleMatched }: { row: TableRow; ruleMatched: boolean 
                 <StickyNote aria-label="Has a note" className="size-3 shrink-0 text-subtle" strokeWidth={1.8} />
               )}
               {row.settlementId && <SettledChip />}
-              {row.tags.slice(0, 2).map((tag) => (
+              {!row.settlementId && row.tags.slice(0, 2).map((tag) => (
                 <span
                   key={tag}
                   className="hidden h-5 shrink-0 items-center rounded-full bg-raised px-2 text-[11px] text-muted-foreground lg:inline-flex"
@@ -311,13 +312,26 @@ function SortHeader({
 /* ── Shared cells ─────────────────────────────────────────────────────── */
 
 function CategoryCell({ row }: { row: TableRow }) {
-  const edit = useTransactionEdits();
+  const [busy, setBusy] = useState(false);
   const unknown = row.category === null || row.category === 'Unknown';
-  const onSelect = (category: CategoryType) =>
-    edit.mutate({
-      body: { ids: [row.id], category },
-      message: `${row.vendor} → ${category}`,
-    });
+  // One fix sorts the vendor (see setCategoryFromRow); the toast offers "Just this one".
+  const onSelect = (category: CategoryType) => {
+    if (busy) return;
+    setBusy(true);
+    void setCategoryFromRow(row, category).finally(() => setBusy(false));
+  };
+
+  // Settled money counts as neither spending nor income: no category to pick.
+  if (row.settlementId) {
+    return (
+      <span
+        className="inline-flex h-8 items-center px-2 text-[13px] text-muted-foreground"
+        title="Money that passed through you: counts as neither spending nor income"
+      >
+        Settled
+      </span>
+    );
+  }
 
   return (
     <CategoryPicker
@@ -415,13 +429,14 @@ function MobileCard({ row, ruleMatched }: { row: TableRow; ruleMatched: boolean 
           <span className="mt-1 flex items-center gap-2 text-[12px] text-muted-foreground">
             <span className="tabular-nums">{formatDay(row.date)}</span>
             <span aria-hidden>·</span>
-            {unknown ? (
+            {row.settlementId ? (
+              <SettledChip />
+            ) : unknown ? (
               <span className="text-accent">Needs a category</span>
             ) : (
               <CategoryLabel category={row.category!} className="min-w-0" />
             )}
-            {row.review === 'suggested' && <span className="text-subtle">· suggested</span>}
-            {row.settlementId && <SettledChip />}
+            {!row.settlementId && row.review === 'suggested' && <span className="text-subtle">· suggested</span>}
           </span>
           <AccountChip accountId={row.accountId} className="mt-1.5" />
         </button>

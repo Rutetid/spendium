@@ -28,6 +28,10 @@ const ruleSchema = z
     category: z.enum(ANSWERABLE),
     direction: directionSchema.optional(),
     mode: modeSchema.optional(),
+    /** The rows the answer is about (see lib/vendor-answer). */
+    rowIds: z.array(z.string().min(1).max(64)).max(500).optional(),
+    pin: z.boolean().optional(),
+    scope: z.enum(['auto', 'all']).optional(),
   })
   .strict();
 
@@ -37,7 +41,11 @@ export type ParsedRuleRequest =
       vendorPattern: string;
       category: CategoryType;
       direction: RuleDirection;
-      mode: RuleMode;
+      /** Only when the user chose it ("it varies"); else the plan decides. */
+      mode: RuleMode | undefined;
+      rowIds: string[];
+      pin: boolean;
+      scope: 'auto' | 'all';
     }
   | { ok: false; error: string };
 
@@ -58,7 +66,10 @@ export function parseRuleRequest(body: unknown): ParsedRuleRequest {
     vendorPattern,
     category: parsed.data.category,
     direction: parsed.data.direction ?? 'any',
-    mode: parsed.data.mode ?? 'categorize',
+    mode: parsed.data.mode,
+    rowIds: [...new Set(parsed.data.rowIds ?? [])],
+    pin: parsed.data.pin ?? false,
+    scope: parsed.data.scope ?? 'auto',
   };
 }
 
@@ -81,11 +92,21 @@ const updateSchema = z
     category: z.enum(ANSWERABLE).optional(),
     direction: directionSchema.optional(),
     mode: modeSchema.optional(),
+    /** Undo puts back recorded alternates exactly. */
+    alternates: z.array(z.enum(ANSWERABLE)).max(20).optional(),
+    /** false: change the rule only, not the payments (Undo restores those itself). */
+    reapply: z.boolean().optional(),
   })
   .strict()
-  .refine((u) => u.category || u.direction || u.mode, 'Nothing to update.');
+  .refine((u) => u.category || u.direction || u.mode || u.alternates, 'Nothing to update.');
 
-export type RuleUpdate = { category?: CategoryType; direction?: RuleDirection; mode?: RuleMode };
+export type RuleUpdate = {
+  category?: CategoryType;
+  direction?: RuleDirection;
+  mode?: RuleMode;
+  alternates?: CategoryType[];
+  reapply?: boolean;
+};
 
 /** PATCH /api/rules/[id] payload: any of the rule's category, direction, mode. */
 export function parseRuleUpdate(
@@ -95,11 +116,13 @@ export function parseRuleUpdate(
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid update.' };
   }
-  const { category, direction, mode } = parsed.data;
+  const { category, direction, mode, alternates, reapply } = parsed.data;
   return {
     ok: true,
     ...(category && { category }),
     ...(direction && { direction }),
     ...(mode && { mode }),
+    ...(alternates && { alternates }),
+    ...(reapply !== undefined && { reapply }),
   };
 }

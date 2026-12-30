@@ -17,6 +17,7 @@ import {
 import { CATEGORIES, type CategoryType } from './categories';
 import { normalizeMatchKey } from './parse-statement';
 import { sanitizeForLlm } from './sanitize-for-llm';
+import { joinSettlement } from './settlement-fields';
 import { settlementProblem } from './settlement-request';
 
 export interface AgentToolContext {
@@ -190,7 +191,7 @@ export function createAgentTools(ctx: AgentToolContext) {
         }
         await db
           .update(transactions)
-          .set({ category, isClarificationNeeded: false })
+          .set({ category, categorySource: 'you', isClarificationNeeded: false })
           .where(
             inArray(
               transactions.id,
@@ -237,7 +238,7 @@ export function createAgentTools(ctx: AgentToolContext) {
         }
         await db
           .update(transactions)
-          .set({ category: input.category, isClarificationNeeded: false })
+          .set({ category: input.category, categorySource: 'you', isClarificationNeeded: false })
           .where(
             and(
               eq(transactions.userId, ctx.userId),
@@ -277,7 +278,7 @@ export function createAgentTools(ctx: AgentToolContext) {
           await tx.insert(settlements).values({ id, userId: ctx.userId, note: note ?? null });
           await tx
             .update(transactions)
-            .set({ settlementId: id })
+            .set(joinSettlement(id))
             .where(and(eq(transactions.userId, ctx.userId), inArray(transactions.id, wanted)));
         });
         const sum = (type: string) =>

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { CategorySource } from '@/db/schema';
 import { CATEGORIES, type CategoryType } from './categories';
 
 /**
@@ -10,6 +11,9 @@ import { CATEGORIES, type CategoryType } from './categories';
  *   `{ id, category }` shape is still accepted and normalised to `ids`.
  * - Setting `category` IS the review, so it clears `isClarificationNeeded`,
  *   unless the flag is sent explicitly (Undo restores the previous flag).
+ * - A category set here is the user's own choice (`categorySource: 'you'`),
+ *   so vendor-wide answers leave it alone, unless the source is sent
+ *   explicitly (Undo restores the previous one).
  */
 const categoryEnum = z.enum(CATEGORIES as [CategoryType, ...CategoryType[]]);
 const idSchema = z.string().min(1).max(64);
@@ -22,6 +26,7 @@ const patchSchema = z
     userNotes: z.string().trim().max(500).nullable().optional(),
     tags: z.array(z.string().trim().min(1).max(32)).max(12).optional(),
     isClarificationNeeded: z.boolean().optional(),
+    categorySource: z.enum(['auto', 'rule', 'you']).optional(),
   })
   .strict()
   .refine((body) => (body.id === undefined) !== (body.ids === undefined), {
@@ -41,6 +46,7 @@ export interface TransactionUpdate {
   userNotes?: string | null;
   tags?: string[];
   isClarificationNeeded?: boolean;
+  categorySource?: CategorySource;
 }
 
 export type ParsedPatch =
@@ -58,6 +64,10 @@ export function parseTransactionPatch(body: unknown): ParsedPatch {
   if (data.category !== undefined) {
     update.category = data.category;
     update.isClarificationNeeded = false;
+    update.categorySource = 'you';
+  }
+  if (data.categorySource !== undefined) {
+    update.categorySource = data.categorySource;
   }
   if (data.isClarificationNeeded !== undefined) {
     update.isClarificationNeeded = data.isClarificationNeeded;

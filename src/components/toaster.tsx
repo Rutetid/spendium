@@ -19,6 +19,13 @@ export function Toaster() {
   );
 }
 
+type Secondary = { label: string; onClick: () => void };
+
+function secondaryOf(data: unknown): Secondary | null {
+  const secondary = (data as { secondary?: Secondary } | undefined)?.secondary;
+  return secondary ?? null;
+}
+
 function ToastList() {
   const { toasts } = Toast.useToastManager();
   return toasts.map((toast) => (
@@ -28,6 +35,15 @@ function ToastList() {
           <Toast.Title className="text-[13px] leading-snug font-medium text-foreground data-[type=error]:text-negative" />
           <Toast.Description className="mt-0.5 text-[12px] leading-snug text-muted-foreground" />
         </div>
+        {secondaryOf(toast.data) && (
+          <button
+            type="button"
+            onClick={secondaryOf(toast.data)!.onClick}
+            className="pressable h-7 shrink-0 rounded-md px-2.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
+          >
+            {secondaryOf(toast.data)!.label}
+          </button>
+        )}
         <Toast.Action className="pressable h-7 shrink-0 rounded-md bg-accent-soft px-2.5 text-[12px] font-medium text-accent transition-colors hover:bg-accent/20" />
         <Toast.Close
           aria-label="Dismiss"

@@ -5,15 +5,23 @@ import { persist } from 'zustand/middleware';
  * "skip" means "not now", never "never". */
 interface ReviewState {
   skipped: ReadonlySet<string>;
-  skip: (pattern: string) => void;
+  /** Keyed by VendorGroup.key (vendor and direction). */
+  skip: (key: string) => void;
   unskipAll: () => void;
   bannerDismissed: boolean;
   dismissBanner: () => void;
+  /** Most questions seen at once this session: the "x of y answered" total,
+   * so it holds still while you answer (a new upload can only raise it). */
+  progressBase: number;
+  noteRemaining: (remaining: number) => void;
 }
 
 export const useReviewStore = create<ReviewState>()((set) => ({
+  progressBase: 0,
+  noteRemaining: (remaining) =>
+    set((s) => (remaining > s.progressBase ? { progressBase: remaining } : s)),
   skipped: new Set(),
-  skip: (pattern) => set((s) => ({ skipped: new Set(s.skipped).add(pattern) })),
+  skip: (key) => set((s) => ({ skipped: new Set(s.skipped).add(key) })),
   unskipAll: () => set({ skipped: new Set() }),
   bannerDismissed: false,
   dismissBanner: () => set({ bannerDismissed: true }),

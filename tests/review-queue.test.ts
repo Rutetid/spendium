@@ -81,3 +81,22 @@ test('caps at 10 vendors, counts the overflow, keeps short names out of rules', 
   assert.equal(q.vendors[0]!.vendor, 'VendorL');
   assert.deepEqual(q.oneOffs.map((r) => r.amount), [5000]); // "ab" is too short for a rule
 });
+
+test('money out to a vendor and money in from them are separate questions; settled rows are not asked', () => {
+  const q = buildReviewQueue(
+    [
+      txn({ particulars: upi('Jayshree'), amount: 3000 }),
+      txn({ particulars: upi('Jayshree'), amount: 4000, type: 'credit' }),
+      txn({ particulars: upi('Jayshree'), amount: 5000, type: 'credit', settlementId: 's1' }),
+    ],
+    [],
+  );
+  assert.deepEqual(
+    q.vendors.map((g) => [g.direction, g.count]).sort(),
+    [
+      ['credit', 1],
+      ['debit', 1],
+    ],
+  );
+  assert.notEqual(q.vendors[0]!.key, q.vendors[1]!.key);
+});
