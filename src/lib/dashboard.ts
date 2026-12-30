@@ -29,7 +29,8 @@ const money = (value: number): number =>
  * - refund:       consumption-category credits (refunds, cashback,
  *                 reversals) — they reduce spent, they are not income
  * - invested:     Trading & Investments, deposits out and withdrawals in
- * - neutral:      Peer Transfers either way: kept out of the main numbers.
+ * - neutral:      Peer Transfers and Own Transfers (between the user's own
+ *                 accounts) either way: kept out of the main numbers.
  *                 Peer payments that were really spending (a trip split) are
  *                 meant to be recategorised, e.g. with the date-range bulk edit
  * - unclassified: credits we can't call income: Unknown, Other, uncategorised
@@ -45,7 +46,7 @@ export type Bucket =
 export function bucketOf(row: Pick<Transaction, 'type' | 'category'>): Bucket {
   const cat = row.category;
   if (cat === 'Trading & Investments') return 'invested';
-  if (cat === 'Peer Transfers') return 'neutral';
+  if (cat === 'Peer Transfers' || cat === 'Own Transfers') return 'neutral';
   if (row.type === 'debit') return 'spent';
   if (cat === 'Income') return 'income';
   if (cat === null || cat === 'Unknown' || cat === 'Other') return 'unclassified';

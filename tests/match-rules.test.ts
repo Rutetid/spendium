@@ -33,6 +33,7 @@ const seedRows: SeedRow[] = JSON.parse(
 
 function toParsed(row: SeedRow): ParsedTransaction {
   return {
+    page: 1,
     date: row.date,
     particulars: row.particulars,
     matchKey: normalizeMatchKey(row.particulars),
@@ -48,6 +49,7 @@ function toParsed(row: SeedRow): ParsedTransaction {
 
 function txn(overrides: Partial<ParsedTransaction> = {}): ParsedTransaction {
   return {
+    page: 1,
     date: '2026-09-01',
     particulars: 'SAMPLE',
     matchKey: normalizeMatchKey('SAMPLE'),

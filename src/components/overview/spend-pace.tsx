@@ -13,9 +13,7 @@ import {
 import { compactInr, niceTicks } from '@/lib/chart-scale';
 import { bucketOf, computeSpendPace, type PacePoint, type SpendPace as Pace } from '@/lib/dashboard';
 import { formatDay, formatFullDay, formatInr } from '@/lib/format';
-import { countedRows } from '@/lib/settlements';
-import { useAppStore } from '@/store/use-app-store';
-import { effectiveDateRange, useDashboardStore } from '@/store/use-dashboard-store';
+import { effectiveDateRange, useCountedRows, useDashboardStore } from '@/store/use-dashboard-store';
 import { Panel, PanelEmpty, useOpenInLedger } from './panel';
 
 const TICK = { fill: 'var(--text-subtle)', fontSize: 11 } as const;
@@ -32,11 +30,10 @@ const monthName = (iso: string) => MONTHS[Number(iso.slice(5, 7)) - 1] ?? iso.sl
  * never red here); being behind it is the one good-news green.
  */
 export function SpendPace({ className }: { className?: string }) {
-  const transactions = useAppStore((s) => s.transactions);
   const dateMode = useDashboardStore((s) => s.dateMode);
   const customRange = useDashboardStore((s) => s.customRange);
   const monthFilter = useDashboardStore((s) => s.monthFilter);
-  const counted = useMemo(() => countedRows(transactions), [transactions]);
+  const counted = useCountedRows();
   const pace = useMemo(
     () => computeSpendPace(counted, effectiveDateRange({ dateMode, customRange }, monthFilter)),
     [counted, dateMode, customRange, monthFilter],

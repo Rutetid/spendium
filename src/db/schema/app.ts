@@ -3,10 +3,13 @@ import {
   boolean,
   doublePrecision,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { and, isNotNull } from 'drizzle-orm';
 import type { CategoryType } from '../../lib/categories';
 import { user } from './auth';
 
@@ -14,19 +17,60 @@ export type TransactionType = 'debit' | 'credit';
 export type RuleDirection = 'any' | 'debit' | 'credit';
 export type RuleMode = 'categorize' | 'ask';
 
-export const statements = pgTable('statements', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => user.id, { onDelete: 'cascade' }),
-  uploadedAt: timestamp('uploaded_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  rawTextExpiresAt: timestamp('raw_text_expires_at', {
-    withTimezone: true,
-  }).notNull(),
-  rawText: text('raw_text'),
-});
+/**
+ * A bank account the user uploads statements for. Only the bank (IFSC
+ * prefix) and the last 4 digits of the account number are ever stored,
+ * read from the statement's top section just before the privacy cut.
+ */
+export const accounts = pgTable(
+  'accounts',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    bankCode: text('bank_code'),
+    last4: text('last4'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('accounts_user_id_idx').on(table.userId),
+    uniqueIndex('accounts_user_bank_last4_idx')
+      .on(table.userId, table.bankCode, table.last4)
+      .where(and(isNotNull(table.bankCode), isNotNull(table.last4))!),
+  ],
+);
+
+export const statements = pgTable(
+  'statements',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    uploadedAt: timestamp('uploaded_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    rawTextExpiresAt: timestamp('raw_text_expires_at', {
+      withTimezone: true,
+    }).notNull(),
+    rawText: text('raw_text'),
+    fileName: text('file_name'),
+    /** First and last row date (YYYY-MM-DD). */
+    periodStart: text('period_start'),
+    periodEnd: text('period_end'),
+    /** From the balance walk; used to spot a missing statement between two. */
+    openingBalance: doublePrecision('opening_balance'),
+    closingBalance: doublePrecision('closing_balance'),
+  },
+  (table) => [index('statements_account_id_idx').on(table.accountId)],
+);
 
 /**
  * Money passed through the user: a credit (Dad sends ₹900) and the debits it
@@ -59,6 +103,12 @@ export const transactions = pgTable(
     userId: text('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
+    /** Copied from the statement so the client can filter without a join. */
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    /** 1-based PDF page the row was read from. */
+    sourcePage: integer('source_page'),
     date: text('date').notNull(),
     particulars: text('particulars').notNull(),
     amount: doublePrecision('amount').notNull(),
@@ -73,11 +123,17 @@ export const transactions = pgTable(
     settlementId: text('settlement_id').references(() => settlements.id, {
       onDelete: 'set null',
     }),
+    /** Shared by the debit and credit of a move between the user's own accounts. */
+    transferId: text('transfer_id'),
+    /** Identity within an account, for skipping rows already imported. See lib/dedupe. */
+    dedupeKey: text('dedupe_key'),
   },
   (table) => [
     index('transactions_user_id_date_idx').on(table.userId, table.date),
     index('transactions_statement_id_idx').on(table.statementId),
     index('transactions_settlement_id_idx').on(table.settlementId),
+    index('transactions_transfer_id_idx').on(table.transferId),
+    index('transactions_account_dedupe_idx').on(table.accountId, table.dedupeKey),
   ],
 );
 
@@ -104,8 +160,14 @@ export const rules = pgTable(
   (table) => [index('rules_user_id_idx').on(table.userId)],
 );
 
+export const accountsRelations = relations(accounts, ({ one, many }) => ({
+  user: one(user, { fields: [accounts.userId], references: [user.id] }),
+  statements: many(statements),
+}));
+
 export const statementsRelations = relations(statements, ({ one, many }) => ({
   user: one(user, { fields: [statements.userId], references: [user.id] }),
+  account: one(accounts, { fields: [statements.accountId], references: [accounts.id] }),
   transactions: many(transactions),
 }));
 
@@ -117,6 +179,7 @@ export const transactionsRelations = relations(transactions, ({ one }) => ({
   user: one(user, { fields: [transactions.userId], references: [user.id] }),
 }));
 
+export type Account = typeof accounts.$inferSelect;
 export type Statement = typeof statements.$inferSelect;
 export type NewStatement = typeof statements.$inferInsert;
 export type Transaction = typeof transactions.$inferSelect;

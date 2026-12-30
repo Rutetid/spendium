@@ -103,6 +103,60 @@ export async function settle(
 }
 
 /**
+ * Link two payments as one move between the user's own accounts. Undo
+ * unlinks them and puts back the categories they had.
+ */
+export async function linkTransfer(debitId: string, creditId: string, message: string): Promise<void> {
+  const before = useAppStore.getState().transactions;
+  try {
+    const rows = await send('/api/transfers', 'POST', { debitId, creditId });
+    land(rows);
+    const restore = undoRequests(diffTransactions(before, rows));
+    const transferId = rows[0]?.transferId;
+    notify(message, {
+      undo: transferId
+        ? async () => {
+            try {
+              land(await send(`/api/transfers/${transferId}`, 'DELETE'));
+              await undoChanges(restore);
+              notify('Change undone');
+            } catch (error) {
+              notify((error as Error).message, { tone: 'error' });
+            }
+          }
+        : undefined,
+    });
+  } catch (error) {
+    notify((error as Error).message, { tone: 'error' });
+  }
+}
+
+/** Split a linked transfer: both payments go back to Review. Undo links them again. */
+export async function unlinkTransfer(transferId: string, message: string): Promise<void> {
+  try {
+    const rows = await send(`/api/transfers/${transferId}`, 'DELETE');
+    land(rows);
+    const debit = rows.find((r) => r.type === 'debit');
+    const credit = rows.find((r) => r.type === 'credit');
+    notify(message, {
+      undo:
+        debit && credit
+          ? async () => {
+              try {
+                land(await send('/api/transfers', 'POST', { debitId: debit.id, creditId: credit.id }));
+                notify('Change undone');
+              } catch (error) {
+                notify((error as Error).message, { tone: 'error' });
+              }
+            }
+          : undefined,
+    });
+  } catch (error) {
+    notify((error as Error).message, { tone: 'error' });
+  }
+}
+
+/**
  * Table edits go through TanStack Query for loading/error and land in
  * Zustand, which every view reads. Each edit toasts what it did; category
  * and review edits offer Undo.

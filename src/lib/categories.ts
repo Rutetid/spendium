@@ -9,6 +9,7 @@ export type CategoryType =
   | 'Subscriptions & Utilities'
   | 'Trading & Investments'
   | 'Peer Transfers'
+  | 'Own Transfers'
   | 'Bank Charges'
   | 'Income'
   | 'Refund'
@@ -26,12 +27,19 @@ export const CATEGORIES: CategoryType[] = [
   'Subscriptions & Utilities',
   'Trading & Investments',
   'Peer Transfers',
+  'Own Transfers',
   'Bank Charges',
   'Income',
   'Refund',
   'Other',
   'Unknown',
 ];
+
+/**
+ * Categories the LLM categoriser may pick. Own Transfers (money moved between
+ * the user's own accounts) is set only by the transfer-pairing code or the user.
+ */
+export const LLM_CATEGORIES: CategoryType[] = CATEGORIES.filter((c) => c !== 'Own Transfers');
 
 /** UI palette — display colors for category dots, chart segments and thin
  * bars only, never large fills. Defined once here and reused by chart,
@@ -65,6 +73,7 @@ export const CATEGORY_COLORS: Record<CategoryType, string> = {
   'Subscriptions & Utilities': '#a0a35a',
   'Trading & Investments': '#6b7fd7',
   'Peer Transfers': '#9a7bd0',
+  'Own Transfers': '#8b9bb4',
   'Bank Charges': '#d9706b',
   Income: '#059669',
   Refund: '#0ea5e9',

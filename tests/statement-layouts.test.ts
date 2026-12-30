@@ -110,6 +110,7 @@ function assertFormat2(result: ParseResult) {
   assert.equal(result.diagnostics.openingBalanceFrom, 'first-row');
   assert.equal(result.totals.parsedDebits, 7014.26);
   assert.equal(result.totals.parsedCredits, 47499);
+  assert.deepEqual(result.account, { bankCode: 'UBIN', last4: '7890' });
   assertNoSecrets(result);
 }
 

@@ -1,4 +1,5 @@
 import type { Transaction } from '@/db/schema';
+import type { AccountSummary, DetectedSummary } from './accounts';
 
 /**
  * Largest statement accepted. Vercel refuses request bodies over 4.5 MB
@@ -9,6 +10,8 @@ export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 export const MAX_UPLOAD_LABEL = '4 MB';
 
 export interface UploadResult {
+  /** The account the statement went into (possibly just created). */
+  account: AccountSummary;
   id: string;
   uploadedAt: string;
   rawTextExpiresAt: string;
@@ -18,6 +21,14 @@ export interface UploadResult {
   transactions: Transaction[];
   /** How well the table checked out against its own balances and totals. */
   parseWarnings?: ParseWarnings;
+  /** Rows the account already had, left out. */
+  skippedDuplicates?: number;
+  /** Moves between your own accounts linked during this upload. */
+  linkedTransfers?: number;
+  /** Rows from earlier uploads that became the other side of one of those. */
+  relinked?: Transaction[];
+  /** Balance jumps against the account's other statements: a statement may be missing. */
+  continuityWarnings?: string[];
 }
 
 export interface ParseWarnings {
@@ -53,10 +64,38 @@ export type UploadEvent =
   | { stage: 'categorizing'; total: number; matched: number }
   | { stage: 'saving'; total: number }
   | { stage: 'done'; result: UploadResult }
-  | { stage: 'error'; status: number; error: string; code?: UploadErrorCode };
+  | { stage: 'error'; status: number; error: string; code?: UploadErrorCode; details?: AccountQuestion };
 
 /** Why an upload failed, when the client can do something specific about it. */
-export type UploadErrorCode = 'password_required' | 'password_incorrect';
+export type UploadErrorCode =
+  | 'password_required'
+  | 'password_incorrect'
+  /** No account chosen and none matches: ask which account (see details). */
+  | 'account_unconfirmed'
+  /** The chosen account isn't the one the statement names (see details). */
+  | 'account_mismatch'
+  /** Every row is already in the account: nothing was saved. */
+  | 'already_imported';
+
+/** Sent with account_unconfirmed / account_mismatch: what to ask. */
+export interface AccountQuestion {
+  detected: DetectedSummary;
+  accounts: AccountSummary[];
+  /** For account_mismatch: the account that was chosen. */
+  chosen?: AccountSummary;
+}
+
+/** What goes with the file besides its bytes. */
+export interface UploadOptions {
+  /** For an encrypted PDF; sent once with the file, never kept. */
+  password?: string;
+  /** Upload into this account. */
+  accountId?: string;
+  /** Or create one with this name. */
+  newAccountName?: string;
+  /** Upload into `accountId` even though the statement names another account. */
+  force?: boolean;
+}
 
 export class UploadError extends Error {
   constructor(
@@ -65,6 +104,7 @@ export class UploadError extends Error {
     /** The stage that was running when it failed, if streaming had started. */
     readonly stage: UploadEvent['stage'] | null,
     readonly code?: UploadErrorCode,
+    readonly details?: AccountQuestion,
   ) {
     super(message);
   }
@@ -103,8 +143,7 @@ export function uploadErrorMessage(status: number, serverMessage: string): strin
 export async function uploadStatement(
   file: File,
   onStage: (event: Exclude<UploadEvent, { stage: 'done' | 'error' }>) => void,
-  /** For an encrypted PDF; sent once with the file, never kept. */
-  password?: string,
+  options: UploadOptions = {},
 ): Promise<UploadResult> {
   if (file.size > MAX_UPLOAD_BYTES) {
     throw new UploadError(
@@ -115,7 +154,10 @@ export async function uploadStatement(
   }
   const body = new FormData();
   body.append('file', file);
-  if (password) body.append('password', password);
+  if (options.password) body.append('password', options.password);
+  if (options.accountId) body.append('accountId', options.accountId);
+  if (options.newAccountName) body.append('newAccountName', options.newAccountName);
+  if (options.force) body.append('force', 'true');
   const res = await fetch('/api/upload', {
     method: 'POST',
     body,
@@ -128,6 +170,7 @@ export async function uploadStatement(
       res.status,
       null,
       json?.code,
+      json?.details,
     );
   }
 
@@ -142,7 +185,13 @@ export async function uploadStatement(
     for (const event of events) {
       if (event.stage === 'done') return event.result;
       if (event.stage === 'error') {
-        throw new UploadError(uploadErrorMessage(event.status, event.error), event.status, last, event.code);
+        throw new UploadError(
+          uploadErrorMessage(event.status, event.error),
+          event.status,
+          last,
+          event.code,
+          event.details,
+        );
       }
       last = event.stage;
       onStage(event);

@@ -32,14 +32,16 @@ export interface DeleteRequest {
   ids: string[];
   /** Delete this whole upload (statement record and its rows) instead of `ids`. */
   statementId?: string;
+  /** Delete this whole account (its uploads and rows) instead of `ids`. */
+  accountId?: string;
   /** Toast title, e.g. "3 transactions deleted". */
   title: string;
   /** After the server confirms. */
   onDeleted?: (deletedIds: string[]) => void;
 }
 
-export function deleteWithUndo({ ids, statementId, title, onDeleted }: DeleteRequest) {
-  if (ids.length === 0 && !statementId) return;
+export function deleteWithUndo({ ids, statementId, accountId, title, onDeleted }: DeleteRequest) {
+  if (ids.length === 0 && !statementId && !accountId) return;
   const app = useAppStore.getState();
   const removed = app.removeTransactions(ids);
   const table = useTableStore.getState();
@@ -48,7 +50,7 @@ export function deleteWithUndo({ ids, statementId, title, onDeleted }: DeleteReq
 
   let state: 'pending' | 'undone' | 'sent' = 'pending';
   const key = ++seq;
-  const body = JSON.stringify(statementId ? { statementId } : { ids });
+  const body = JSON.stringify(accountId ? { accountId } : statementId ? { statementId } : { ids });
 
   const restore = () => {
     const store = useAppStore.getState();
@@ -71,6 +73,8 @@ export function deleteWithUndo({ ids, statementId, title, onDeleted }: DeleteReq
         if (res.status === 404) return onDeleted?.([]);
         const json = await res.json().catch(() => null);
         if (!res.ok) throw new Error(json?.error ?? 'Could not delete.');
+        // The other side of a deleted transfer counts as an ordinary payment again.
+        if (json?.released?.length) useAppStore.getState().applyRows(json.released);
         onDeleted?.(json?.deleted ?? []);
       })
       .catch((error: Error) => {

@@ -127,6 +127,8 @@ export interface QueryFilters {
   dateRange?: { from?: string; to?: string };
   vendorPattern?: string;
   needsReview?: boolean;
+  /** Rows must come from one of these accounts; empty or missing = all. */
+  accountIds?: readonly string[];
 }
 
 /** Structured conversational scope for follow-up refinement chains ("exclude
@@ -137,6 +139,8 @@ export interface ChatFilterState {
   dateRange?: { from: string; to: string };
   excludedCategories: CategoryType[];
   includedCategories: CategoryType[];
+  /** Only these accounts; missing or empty = every account. */
+  accountIds?: string[];
 }
 
 export function emptyScope(): ChatFilterState {
@@ -151,6 +155,7 @@ export type ScopeOperation =
   | { operation: 'set_inclusions'; categories: CategoryType[] }
   | { operation: 'set_date_range'; dateRange: { from: string; to: string } }
   | { operation: 'clear_date_range' }
+  | { operation: 'set_accounts'; accountIds: string[] }
   | { operation: 'reset' };
 
 const dedupe = (values: CategoryType[]): CategoryType[] => [...new Set(values)];
@@ -181,6 +186,12 @@ export function applyScopeOperation(
       delete next.dateRange;
       return next;
     }
+    case 'set_accounts': {
+      const next: ChatFilterState = { ...scope };
+      if (op.accountIds.length > 0) next.accountIds = [...new Set(op.accountIds)];
+      else delete next.accountIds;
+      return next;
+    }
     case 'reset':
       return emptyScope();
   }
@@ -192,6 +203,8 @@ export interface CallFilters {
   dateRange?: { from?: string; to?: string };
   vendorPattern?: string;
   needsReview?: boolean;
+  /** Accounts for THIS call only; wins over the scope's accounts. */
+  accountIds?: string[];
   /** Locate a row the user referenced even when the scope hides it (for
    * flag/mark actions). Never for spending totals. */
   ignoreScope?: boolean;
@@ -210,8 +223,13 @@ export function effectiveFilters(
       dateRange: call.dateRange,
       vendorPattern: call.vendorPattern,
       needsReview: call.needsReview,
+      accountIds: call.accountIds,
     };
   }
+  const accountIds =
+    call.accountIds !== undefined && call.accountIds.length > 0
+      ? call.accountIds
+      : base.accountIds;
   const inclusions =
     call.category !== undefined ? [call.category] : base.includedCategories;
   return {
@@ -224,6 +242,7 @@ export function effectiveFilters(
         : undefined,
     vendorPattern: call.vendorPattern,
     needsReview: call.needsReview,
+    accountIds: accountIds !== undefined && accountIds.length > 0 ? [...accountIds] : undefined,
   };
 }
 
@@ -248,6 +267,7 @@ export interface SummaryRow {
   category: string | null;
   tags: string[];
   isClarificationNeeded: boolean;
+  accountId?: string;
 }
 
 /** In-memory filter over an already scope-limited row set (vendor matching
@@ -289,6 +309,13 @@ export function filterTransactions<T extends SummaryRow>(
     if (
       filters.needsReview !== undefined &&
       row.isClarificationNeeded !== filters.needsReview
+    ) {
+      return false;
+    }
+    if (
+      filters.accountIds !== undefined &&
+      filters.accountIds.length > 0 &&
+      (row.accountId === undefined || !filters.accountIds.includes(row.accountId))
     ) {
       return false;
     }
@@ -347,11 +374,23 @@ export interface AgentPromptOptions {
   /** Rows of the most recent query_transactions result (pre-turn state) —
    * for resolving references like "that one" / "the third one". */
   recentRows?: readonly RecentQueryRow[];
+  /** The user's accounts, by id and display name only (never the stored
+   * last 4 digits, beyond whatever the user put in the name). */
+  accounts?: readonly PromptAccount[];
+}
+
+export interface PromptAccount {
+  id: string;
+  name: string;
+  bankName: string | null;
 }
 
 const RECENT_ROWS_PROMPT_CAP = 40;
 
-function describeScope(scope: ChatFilterState): string {
+function describeScope(
+  scope: ChatFilterState,
+  accounts: readonly PromptAccount[] = [],
+): string {
   const date = scope.dateRange
     ? `${scope.dateRange.from} to ${scope.dateRange.to}`
     : 'none';
@@ -363,10 +402,24 @@ function describeScope(scope: ChatFilterState): string {
     scope.includedCategories.length > 0
       ? scope.includedCategories.join(', ')
       : 'none';
+  const names = new Map(accounts.map((a) => [a.id, a.name]));
+  const account =
+    scope.accountIds !== undefined && scope.accountIds.length > 0
+      ? scope.accountIds.map((id) => names.get(id) ?? id).join(', ')
+      : 'all accounts';
   return `Current query scope (structured; the client sends it with every message and it persists across turns):
 - date range: ${date}
 - excluded categories: ${excluded}
-- included categories: ${included}`;
+- included categories: ${included}
+- accounts: ${account}`;
+}
+
+function describeAccounts(accounts: readonly PromptAccount[]): string {
+  if (accounts.length === 0) return '';
+  const lines = accounts.map(
+    (a) => `- [${a.id}] ${a.name}${a.bankName && !a.name.includes(a.bankName) ? ` (${a.bankName})` : ''}`,
+  );
+  return `\n\nThe user's bank accounts (id, then name). Each transaction comes from one of them:\n${lines.join('\n')}`;
 }
 
 function describeRecentRows(rows: readonly RecentQueryRow[]): string {
@@ -389,6 +442,7 @@ export function buildAgentSystemPrompt({
   transactionCount,
   scope,
   recentRows,
+  accounts = [],
 }: AgentPromptOptions): string {
   const ruleLines =
     rules.length === 0
@@ -420,13 +474,13 @@ Allowed categories (exact strings): ${CATEGORIES.join(', ')}
 Current saved rules — patterns are pre-normalized (lowercase, alphanumeric only), a rule matches a transaction when its description CONTAINS the pattern:
 ${ruleLines}
 
-${describeScope(scope)}${recentSection}
+${describeScope(scope, accounts)}${describeAccounts(accounts)}${recentSection}
 
 Tools:
 - create_rule: remember a categorization correction for FUTURE uploads.
 - apply_bulk_edit: apply a categorization to EXISTING transactions right now.
 - query_transactions: fetch matching transactions plus code-computed sums. Applies the current query scope automatically; pass ignoreScope:true only to LOCATE a row the user references for a flag/mark action — never for spending totals. Use this for ANY number — never add or estimate amounts yourself.
-- set_scope: record scope changes ("exclude X", "also exclude Y", "only show Z", a date range) or reset it for a fresh topic. It does NOT touch the database.
+- set_scope: record scope changes ("exclude X", "also exclude Y", "only show Z", a date range, "only my HDFC account") or reset it for a fresh topic. It does NOT touch the database.
 - flag_for_review: set the review flag on a single transaction.
 - bulk_categorize: set a category on EXISTING rows picked by shape (amount range, money in/out, dates, weekdays) rather than by vendor. For the many small payments to different people (autos, snacks): "payments under 40 on weekdays are transport" -> bulk_categorize with maxAmount 40, type debit, weekdays [1,2,3,4,5], category Transport. By default it only touches rows with no real category yet (none, Unknown, Other, Daily Expenses); never widen that unless the user asks.
 - settle_transactions: group money passed through the user so it counts as neither spending nor income (Dad sent 1500 that covered the pharmacy payments). Find the rows with query_transactions first, then pass their ids: at least one credit and one debit. Amounts need not match; the uncovered remainder still counts.
@@ -444,6 +498,8 @@ How to act:
 - Questions ("how much", "show me", "what") -> query_transactions only; do not create rules.
 - If create_rule reports an existing rule with a different category, tell the user the new category was recorded as an alternate and future matches will be flagged for review. Never claim the original rule was replaced.
 - People who sometimes send income and sometimes pay the user back: create_rule takes direction ("credit" = money in, "debit" = money out) and mode "ask" (suggest the category but always flag the row for the user). "Dad's money in, always ask me" -> create_rule with direction credit, mode ask; no apply_bulk_edit.
+- Accounts: when the user names one of their accounts or banks ("in HDFC", "from my SBI account"), call set_scope with operation "set_accounts" and that account's id from the list above (it is a refinement cue like a date range); "all accounts" -> set_accounts with an empty list. If the name could mean several accounts, ask which. query_transactions also takes accountIds for a one-off lookup. Each returned row names its account; mention it when the user has more than one account.
+- Own Transfers rows are money the user moved between their own accounts (row field ownTransfer: true). They are neither spending nor income: for "how much did I spend/earn" exclude Own Transfers (set_scope exclude) unless the user is asking about transfers. Never put a row into Own Transfers unless the user says it went to or came from their own account.
 - Small everyday payments to individuals belong in Daily Expenses unless the user names something more specific.
 - Reply concisely with the exact counts/amounts the tools returned. Never invent figures. If a tool reports an error or zero matches, say so plainly.`;
 }

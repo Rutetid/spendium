@@ -94,9 +94,9 @@ const MAX_CANDIDATES = 14;
 const TOLERANCE = 1;
 
 /** Credits that are never money passed through you. */
-const NOT_A_COVER = new Set<CategoryType>(['Refund', 'Trading & Investments']);
+const NOT_A_COVER = new Set<CategoryType>(['Refund', 'Trading & Investments', 'Own Transfers']);
 /** Debits nobody pays you back for. */
-const NOT_COVERED = new Set<CategoryType>(['Trading & Investments', 'Bank Charges', 'Peer Transfers']);
+const NOT_COVERED = new Set<CategoryType>(['Trading & Investments', 'Bank Charges', 'Peer Transfers', 'Own Transfers']);
 
 const dayOf = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
 

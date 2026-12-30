@@ -29,3 +29,9 @@ test('rejects empty, oversized, mixed and malformed bodies', () => {
   ];
   for (const body of bad) assert.equal(parseTransactionDelete(body).ok, false, JSON.stringify(body)?.slice(0, 60));
 });
+
+test('a whole account can be deleted by id', () => {
+  assert.deepEqual(parseTransactionDelete({ accountId: 'acc_1' }), { ok: true, kind: 'account', accountId: 'acc_1' });
+  assert.equal(parseTransactionDelete({ accountId: '' }).ok, false);
+  assert.equal(parseTransactionDelete({ accountId: 'a', ids: ['x'] }).ok, false);
+});

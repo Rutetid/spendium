@@ -23,6 +23,7 @@ type GtRow = {
 function toParsed(row: GtRow): ParsedTransaction {
   const text = row.particulars.trim().replace(/\s+/g, ' ');
   return {
+    page: 1,
     date: row.date ?? '2026-01-01',
     particulars: text,
     matchKey: normalizeMatchKey(text),

@@ -6,6 +6,7 @@
  *                   sends the ids it shows, so rows that arrive meanwhile
  *                   are never swept up)
  *   { statementId } one upload: its rows and its statement record
+ *   { accountId }   one account: every upload and row in it, and the account
  */
 
 /** Generous: a decade of statements. */
@@ -14,6 +15,7 @@ export const MAX_DELETE_IDS = 20000;
 export type TransactionDelete =
   | { ok: true; kind: 'ids'; ids: string[] }
   | { ok: true; kind: 'statement'; statementId: string }
+  | { ok: true; kind: 'account'; accountId: string }
   | { ok: false; error: string };
 
 const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64;
@@ -25,7 +27,7 @@ export function parseTransactionDelete(body: unknown): TransactionDelete {
   const b = body as Record<string, unknown>;
   const keys = Object.keys(b);
   if (keys.length !== 1) {
-    return { ok: false, error: 'Send exactly one of id, ids or statementId.' };
+    return { ok: false, error: 'Send exactly one of id, ids, statementId or accountId.' };
   }
 
   if ('id' in b) {
@@ -42,5 +44,10 @@ export function parseTransactionDelete(body: unknown): TransactionDelete {
       ? { ok: true, kind: 'statement', statementId: b.statementId }
       : { ok: false, error: 'Invalid statementId.' };
   }
-  return { ok: false, error: 'Send exactly one of id, ids or statementId.' };
+  if ('accountId' in b) {
+    return isId(b.accountId)
+      ? { ok: true, kind: 'account', accountId: b.accountId }
+      : { ok: false, error: 'Invalid accountId.' };
+  }
+  return { ok: false, error: 'Send exactly one of id, ids, statementId or accountId.' };
 }

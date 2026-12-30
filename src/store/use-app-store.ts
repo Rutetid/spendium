@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Rule, Transaction } from '@/db/schema';
+import type { AccountSummary } from '@/lib/accounts';
 
 /** A row taken out of the store, with where it was. */
 export interface RemovedRow {
@@ -10,10 +11,16 @@ export interface RemovedRow {
 interface AppState {
   transactions: Transaction[];
   rules: Rule[];
+  /** The user's bank accounts, oldest first. */
+  accounts: AccountSummary[];
   /** True once the server rows have been written in (StoreHydrator). Lets
    * screens show skeletons instead of a misleading empty state on first paint. */
   hydrated: boolean;
-  hydrate: (transactions: Transaction[], rules: Rule[]) => void;
+  hydrate: (transactions: Transaction[], rules: Rule[], accounts: AccountSummary[]) => void;
+  /** Insert or replace by id (an upload may create or update one). */
+  upsertAccount: (account: AccountSummary) => void;
+  /** An account and its rows leave the store (deleted). */
+  removeAccount: (id: string) => void;
   /** Merge server-returned rows into the array in place (keeps order). */
   applyRows: (rows: Transaction[]) => void;
   /** Rows changed by the last mutation, for the brass "just changed" wash.
@@ -40,8 +47,20 @@ interface AppState {
 export const useAppStore = create<AppState>()((set) => ({
   transactions: [],
   rules: [],
+  accounts: [],
   hydrated: false,
-  hydrate: (transactions, rules) => set({ transactions, rules, hydrated: true }),
+  hydrate: (transactions, rules, accounts) => set({ transactions, rules, accounts, hydrated: true }),
+  upsertAccount: (account) =>
+    set((state) => ({
+      accounts: state.accounts.some((a) => a.id === account.id)
+        ? state.accounts.map((a) => (a.id === account.id ? account : a))
+        : [...state.accounts, account],
+    })),
+  removeAccount: (id) =>
+    set((state) => ({
+      accounts: state.accounts.filter((a) => a.id !== id),
+      transactions: state.transactions.filter((t) => t.accountId !== id),
+    })),
   applyRows: (rows) =>
     set((state) => {
       const byId = new Map(rows.map((row) => [row.id, row]));
@@ -106,5 +125,5 @@ export const useAppStore = create<AppState>()((set) => ({
     })),
   removeRule: (id) =>
     set((state) => ({ rules: state.rules.filter((rule) => rule.id !== id) })),
-  reset: () => set({ transactions: [], rules: [] }),
+  reset: () => set({ transactions: [], rules: [], accounts: [] }),
 }));

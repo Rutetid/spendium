@@ -2,7 +2,8 @@ import { generateText, stepCountIs } from 'ai';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '@/db';
-import { rules, transactions, type Rule, type Transaction } from '@/db/schema';
+import { accounts, rules, transactions, type Rule, type Transaction } from '@/db/schema';
+import { bankName } from '@/lib/statement-account';
 import { hasLlmProviders, withLlmFallback } from '@/lib/llm-provider';
 import {
   AGENT_MUTATING_TOOLS,
@@ -45,6 +46,7 @@ const filterStateSchema = z.object({
   dateRange: z.object({ from: isoDate, to: isoDate }).optional(),
   excludedCategories: z.array(categoryEnum).max(20).default([]),
   includedCategories: z.array(categoryEnum).max(20).default([]),
+  accountIds: z.array(z.string().min(1)).max(20).optional(),
 });
 
 const recentRowSchema = z.object({
@@ -110,6 +112,22 @@ export async function POST(req: Request) {
   const owned = new Set(requestedRows.map((row) => row.id));
   const scopeIds = transactionIds.filter((id) => owned.has(id));
 
+  const userAccounts = (
+    await db
+      .select({ id: accounts.id, name: accounts.name, bankCode: accounts.bankCode })
+      .from(accounts)
+      .where(eq(accounts.userId, userId))
+      .orderBy(accounts.createdAt)
+  ).map((a) => ({ id: a.id, name: a.name, bankName: bankName(a.bankCode) }));
+  // A scope naming an account that has since been deleted would hide every row.
+  const known = new Set(userAccounts.map((a) => a.id));
+  if (scopeRef.current.accountIds) {
+    const kept = scopeRef.current.accountIds.filter((id) => known.has(id));
+    scopeRef.current = { ...scopeRef.current };
+    if (kept.length > 0) scopeRef.current.accountIds = kept;
+    else delete scopeRef.current.accountIds;
+  }
+
   const userRules = await db
     .select()
     .from(rules)
@@ -141,6 +159,7 @@ export async function POST(req: Request) {
           today: new Date().toISOString().slice(0, 10),
           transactionCount: scopeIds.length,
           scope: scopeRef.current,
+          accounts: userAccounts,
           // Re-sanitize the echoed rows at the prompt boundary — tool output
           // is already sanitized at the source, but stale rows persisted by
           // older clients (localStorage) may still be raw.
@@ -157,7 +176,7 @@ export async function POST(req: Request) {
           ...contextMessages,
           { role: 'user' as const, content: message },
         ],
-        tools: createAgentTools({ userId, scopeIds, scopeRef }),
+        tools: createAgentTools({ userId, scopeIds, scopeRef, accounts: userAccounts }),
         stopWhen: stepCountIs(5),
         // Per-provider SDK retries ride out retryable rate-limit windows in
         // place (same behavior as the old single-provider maxRetries: 6);

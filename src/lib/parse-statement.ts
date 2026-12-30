@@ -9,8 +9,9 @@
  * silently wrong total.
  *
  * Privacy: everything above the header row (name, address, account number)
- * is never read into a row or into `text`; only the totals figures are
- * pulled from it.
+ * is never read into a row or into `text`. Only the totals figures are pulled
+ * from it, plus the bank's IFSC prefix and the account number's last 4
+ * digits (statement-account).
  */
 import { lineText, type PdfDocumentText, type PdfLine, type PdfTextItem } from './pdf-text';
 import {
@@ -30,11 +31,14 @@ import {
   signedBalance,
   type ParsedAmount,
 } from './statement-values';
+import { detectAccount, type DetectedAccount } from './statement-account';
 import { vendorName } from './vendor';
 
 export type TransactionType = 'debit' | 'credit';
 
 export interface ParsedTransaction {
+  /** 1-based PDF page the row was read from. */
+  page: number;
   date: string;
   particulars: string;
   matchKey: string;
@@ -111,6 +115,8 @@ export interface ParseResult {
   verified: boolean;
   /** The table as read (header and rows only), identifiers masked. Safe to store and show. */
   text: string;
+  /** Bank and last 4 digits, read from the top section before it is cut. */
+  account: DetectedAccount;
 }
 
 /** No transaction table could be found: the layout isn't one we can read. */
@@ -300,6 +306,8 @@ function typicalLineSpacing(doc: PdfDocumentText, page: number, from: number): n
 
 interface TableRead {
   header: TableHeader;
+  /** Text of every line above the first header: read for the account, then dropped. */
+  topLines: string[];
   headerPage: number;
   entries: Entry[];
   textLines: string[];
@@ -317,6 +325,12 @@ function readTable(doc: PdfDocumentText): TableRead {
   }
   if (!header) {
     throw new StatementLayoutError('No transaction table header (date, amount and balance columns) found.');
+  }
+
+  const topLines: string[] = [];
+  for (let p = 0; p <= headerPage; p++) {
+    const lines = p === headerPage ? doc.pages[p].lines.slice(0, header.firstLine) : doc.pages[p].lines;
+    for (const line of lines) topLines.push(lineText(line.items));
   }
 
   const signature = headerSignature(header.columns);
@@ -412,7 +426,7 @@ function readTable(doc: PdfDocumentText): TableRead {
     skippedLines += held.length;
   }
 
-  return { header, headerPage, entries, textLines, linesAboveHeader, skippedLines, spacing };
+  return { header, topLines, headerPage, entries, textLines, linesAboveHeader, skippedLines, spacing };
 }
 
 // --- giving wrapped lines to rows ---------------------------------------------
@@ -784,6 +798,7 @@ export function parseStatement(doc: PdfDocumentText): ParseResult {
     else parsedDebits = round2(parsedDebits + d.amount);
 
     rows.push({
+      page: a.page + 1,
       date: a.date ?? '',
       particulars: d.particulars,
       matchKey: normalizeMatchKey(d.particulars),
@@ -818,6 +833,7 @@ export function parseStatement(doc: PdfDocumentText): ParseResult {
     rows.length > 0 && totalsOk && unbalancedRows.length === 0 && rowIssues.length === 0;
 
   const transactions: ParsedTransaction[] = rows.map((r) => ({
+    page: r.page,
     date: r.date,
     particulars: r.particulars,
     matchKey: r.matchKey,
@@ -852,5 +868,6 @@ export function parseStatement(doc: PdfDocumentText): ParseResult {
     },
     verified,
     text: maskIdentifiers(table.textLines.join('\n')),
+    account: detectAccount(table.topLines),
   };
 }

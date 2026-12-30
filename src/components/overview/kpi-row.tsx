@@ -18,11 +18,11 @@ import {
   percentChange,
 } from '@/lib/dashboard';
 import { formatInr, formatNumber } from '@/lib/format';
-import { countedRows } from '@/lib/settlements';
 import { DURATION_BASE, EASE } from '@/lib/motion';
 import { useAppStore } from '@/store/use-app-store';
 import {
   effectiveDateRange,
+  useCountedRows,
   useDashboardStore,
   useDateFilteredRows,
   useSettledSpend,
@@ -38,6 +38,7 @@ import { useTableStore } from '@/store/use-table-store';
 export function KpiRow() {
   const rows = useDateFilteredRows();
   const transactions = useAppStore((s) => s.transactions);
+  const counted = useCountedRows();
   const dateMode = useDashboardStore((s) => s.dateMode);
   const customRange = useDashboardStore((s) => s.customRange);
   const monthFilter = useDashboardStore((s) => s.monthFilter);
@@ -50,8 +51,8 @@ export function KpiRow() {
   const prevSpent = useMemo(() => {
     const range = effectiveDateRange({ dateMode, customRange }, monthFilter);
     const prev = range ? comparisonWindows(transactions, range)?.baselineWindow : null;
-    return prev ? computeKpis(dateFilteredRows(countedRows(transactions), prev)).spent : null;
-  }, [transactions, dateMode, customRange, monthFilter]);
+    return prev ? computeKpis(dateFilteredRows(counted, prev)).spent : null;
+  }, [transactions, counted, dateMode, customRange, monthFilter]);
   const spentChange = prevSpent === null ? null : percentChange(k.spent, prevSpent);
 
   return (
@@ -145,6 +146,13 @@ function Change({ pct }: { pct: number }) {
  * never inside the main numbers. Unclassified money is the one thing here that
  * needs the user, so it's the one brass link.
  */
+/** Money moved between the user's own accounts, in the fewest words. */
+function ownLine(own: { out: number; in: number }): string {
+  if (own.out > 0 && Math.abs(own.out - own.in) < 0.01) return `${compact(own.out)} moved between your accounts`;
+  const parts = [own.out > 0 && `${compact(own.out)} out to`, own.in > 0 && `${compact(own.in)} in from`].filter(Boolean);
+  return `${parts.join(' and ')} your other accounts`;
+}
+
 function KeptAside({
   neutralOut,
   neutralIn,
@@ -166,6 +174,16 @@ function KeptAside({
   const pinIds = useTableStore((s) => s.pinIds);
   if (neutralCount === 0 && unclassifiedCount === 0 && settled === 0) return null;
 
+  // Money moved between your own accounts, apart from transfers to people.
+  const own = { out: 0, in: 0, count: 0 };
+  for (const row of rows) {
+    if (row.category !== 'Own Transfers') continue;
+    own.count += 1;
+    if (row.type === 'debit') own.out += row.amount;
+    else own.in += row.amount;
+  }
+  const people = { out: neutralOut - own.out, in: neutralIn - own.in, count: neutralCount - own.count };
+
   const sortUnclassified = () => {
     pinIds(
       rows.filter((row) => bucketOf(row) === 'unclassified').map((row) => row.id),
@@ -177,12 +195,13 @@ function KeptAside({
   return (
     <p className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[12px] text-subtle tabular-nums">
       <span>Kept aside:</span>
-      {neutralCount > 0 && (
+      {people.count > 0 && (
         <span>
-          {compact(neutralOut)} to and {compact(neutralIn)} from people (
-          {plural(neutralCount, 'transfer')})
+          {compact(people.out)} to and {compact(people.in)} from people (
+          {plural(people.count, 'transfer')})
         </span>
       )}
+      {own.count > 0 && <span>{ownLine(own)}</span>}
       {settled > 0 && <span>{compact(settled)} spent on others&rsquo; behalf, settled</span>}
       {unclassifiedCount > 0 && (
         <button

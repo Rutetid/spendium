@@ -35,3 +35,20 @@ export const useSettlementDismissals = create<SettlementDismissals>()(
     { name: 'spendium-settlement-dismissed' },
   ),
 );
+
+/** Rows the user said "not a move between my accounts" to. Persisted, like
+ * settlement dismissals. */
+interface TransferDismissals {
+  dismissed: string[];
+  dismiss: (rowIds: string[]) => void;
+}
+
+export const useTransferDismissals = create<TransferDismissals>()(
+  persist(
+    (set) => ({
+      dismissed: [],
+      dismiss: (rowIds) => set((s) => ({ dismissed: [...s.dismissed, ...rowIds].slice(-1000) })),
+    }),
+    { name: 'spendium-transfer-dismissed' },
+  ),
+);

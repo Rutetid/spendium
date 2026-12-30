@@ -3,6 +3,7 @@
 import { ArrowDown, ArrowUp, ChevronDown, StickyNote, Trash, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from 'cn';
+import { AccountChip } from '@/components/accounts/account-chip';
 import { CategoryLabel } from '@/components/category-label';
 import { CategoryPicker } from '@/components/category-picker';
 import { Money } from '@/components/money';
@@ -21,7 +22,7 @@ import {
   type TableSortKey,
 } from '@/lib/table-filters';
 import { useAppStore } from '@/store/use-app-store';
-import { effectiveDateRange, useDashboardStore } from '@/store/use-dashboard-store';
+import { effectiveDateRange, useDashboardStore, useScopedTransactions } from '@/store/use-dashboard-store';
 import { useTableStore } from '@/store/use-table-store';
 import { ConfirmDelete } from './confirm-delete';
 import { RowDetail } from './row-detail';
@@ -37,6 +38,7 @@ import { UploadsDialog } from './uploads-dialog';
  */
 export function TransactionsView() {
   const transactions = useAppStore((s) => s.transactions);
+  const scoped = useScopedTransactions();
   const rules = useAppStore((s) => s.rules);
   const dateMode = useDashboardStore((s) => s.dateMode);
   const customRange = useDashboardStore((s) => s.customRange);
@@ -52,9 +54,10 @@ export function TransactionsView() {
     const range = effectiveDateRange({ dateMode, customRange }, monthFilter);
     // A pinned set (copilot answer or chart mark) ignores the date range on purpose:
     // it shows exactly the rows the answer was about.
-    const scoped = pinned ? transactions : dateFilteredRows(transactions, range);
-    return sortTableRows(filterTableRows(scoped, rules, filters), sort);
-  }, [transactions, rules, filters, sort, dateMode, customRange, monthFilter, pinned]);
+    // It ignores the account filter too.
+    const base = pinned ? transactions : dateFilteredRows(scoped, range);
+    return sortTableRows(filterTableRows(base, rules, filters), sort);
+  }, [transactions, scoped, rules, filters, sort, dateMode, customRange, monthFilter, pinned]);
 
   const allTags = useMemo(() => collectTags(transactions), [transactions]);
   const totals = useMemo(() => totalsFor(rows), [rows]);
@@ -238,8 +241,11 @@ function DesktopRow({ row, ruleMatched }: { row: TableRow; ruleMatched: boolean 
                 </span>
               ))}
             </span>
-            <span className="mt-0.5 block truncate text-[12px] text-subtle" title={row.particulars}>
-              {row.particulars}
+            <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] text-subtle">
+              <AccountChip accountId={row.accountId} className="h-4 px-1.5 text-[10.5px]" />
+              <span className="truncate" title={row.particulars}>
+                {row.particulars}
+              </span>
             </span>
           </button>
         </td>
@@ -417,6 +423,7 @@ function MobileCard({ row, ruleMatched }: { row: TableRow; ruleMatched: boolean 
             {row.review === 'suggested' && <span className="text-subtle">· suggested</span>}
             {row.settlementId && <SettledChip />}
           </span>
+          <AccountChip accountId={row.accountId} className="mt-1.5" />
         </button>
         {(row.review !== 'applied' || ruleMatched) && (
           <RowStatus row={row} ruleMatched={ruleMatched} />

@@ -13,6 +13,7 @@ import type { MatchedTransaction } from '../src/lib/match-rules';
 
 function txn(overrides: Partial<MatchedTransaction>): MatchedTransaction {
   return {
+    page: 1,
     date: '2026-09-10',
     particulars: 'SAMPLE',
     matchKey: 'sample',

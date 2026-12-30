@@ -8,6 +8,8 @@ export const runtime = 'nodejs';
 export interface UploadSummary {
   id: string;
   uploadedAt: string;
+  accountId: string;
+  fileName: string | null;
   rows: number;
   firstDate: string | null;
   lastDate: string | null;
@@ -23,6 +25,8 @@ export async function GET(req: Request) {
     .select({
       id: statements.id,
       uploadedAt: statements.uploadedAt,
+      accountId: statements.accountId,
+      fileName: statements.fileName,
       rows: count(transactions.id),
       firstDate: min(transactions.date),
       lastDate: max(transactions.date),

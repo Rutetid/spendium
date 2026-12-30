@@ -1,6 +1,6 @@
 import { NoObjectGeneratedError, Output, generateText } from 'ai';
 import { z } from 'zod';
-import { CATEGORIES, isSmallUpiDebit, type CategoryType } from './categories';
+import { isSmallUpiDebit, LLM_CATEGORIES, type CategoryType } from './categories';
 import { hasLlmProviders, withLlmFallback } from './llm-provider';
 import type { MatchedTransaction } from './match-rules';
 import { sanitizeForLlm } from './sanitize-for-llm';
@@ -16,7 +16,7 @@ import { sanitizeForLlm } from './sanitize-for-llm';
  * `high` as low confidence (flagged for review).
  */
 export const llmResultSchema = z.object({
-  category: z.enum(CATEGORIES as [CategoryType, ...CategoryType[]]),
+  category: z.enum(LLM_CATEGORIES as [CategoryType, ...CategoryType[]]),
   tags: z.array(z.string()),
   confidence: z.enum(['high', 'medium', 'low']),
 });
@@ -161,7 +161,7 @@ export function buildPrompt(payload: readonly LlmPayloadRow[]): string {
     .map((row) => `${row.i}. [${row.type} ₹${row.amount.toFixed(2)}] ${row.description}`)
     .join('\n');
   return `Categorize bank transactions into exactly one category from this fixed list:
-${CATEGORIES.join(', ')}
+${LLM_CATEGORIES.join(', ')}
 
 Output format: a JSON object {"elements": [...]} containing exactly ${payload.length} elements, one per input transaction, in the same order (element i corresponds to transaction i). Each element must be {"category": "<one category from the list>", "tags": ["short", "labels"], "confidence": "high" | "medium" | "low"}.
 

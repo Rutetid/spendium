@@ -7,6 +7,7 @@ import {
   dateFilteredRows,
   type DateRange,
 } from '@/lib/dashboard';
+import { inAccounts } from '@/lib/accounts';
 import { countedRows, settledSpend } from '@/lib/settlements';
 import { useAppStore } from './use-app-store';
 
@@ -27,6 +28,8 @@ interface DashboardState {
   dateMode: DateMode;
   customRange: { from: string; to: string };
   monthFilter: string | null;
+  /** Accounts every number is scoped to; empty = all of them (persisted). */
+  accountIds: string[];
   /** Copilot dock open on desktop (persisted). Mobile uses a sheet instead. */
   copilotOpen: boolean;
   setCopilotOpen: (open: boolean) => void;
@@ -34,6 +37,7 @@ interface DashboardState {
   setDateMode: (mode: DateMode) => void;
   setCustomDate: (bound: 'from' | 'to', value: string) => void;
   setMonthFilter: (month: string | null) => void;
+  setAccountIds: (ids: string[]) => void;
 }
 
 export const useDashboardStore = create<DashboardState>()(
@@ -43,6 +47,7 @@ export const useDashboardStore = create<DashboardState>()(
       dateMode: 'full',
       customRange: { from: '', to: '' },
       monthFilter: null,
+      accountIds: [],
       copilotOpen: true,
       setCopilotOpen: (copilotOpen) => set({ copilotOpen }),
       setView: (view) => set({ view }),
@@ -52,6 +57,7 @@ export const useDashboardStore = create<DashboardState>()(
           customRange: { ...state.customRange, [bound]: value },
         })),
       setMonthFilter: (monthFilter) => set({ monthFilter }),
+      setAccountIds: (accountIds) => set({ accountIds }),
     }),
     {
       name: 'spendium-dashboard',
@@ -60,6 +66,7 @@ export const useDashboardStore = create<DashboardState>()(
         dateMode: state.dateMode,
         customRange: state.customRange,
         monthFilter: state.monthFilter,
+        accountIds: state.accountIds,
         copilotOpen: state.copilotOpen,
       }),
       merge: (persisted, current) => {
@@ -70,6 +77,7 @@ export const useDashboardStore = create<DashboardState>()(
           dateMode: p.dateMode === 'custom' ? 'custom' : 'full',
           customRange: p.customRange ?? current.customRange,
           monthFilter: typeof p.monthFilter === 'string' ? p.monthFilter : null,
+          accountIds: Array.isArray(p.accountIds) ? p.accountIds.filter((id) => typeof id === 'string') : [],
           copilotOpen: p.copilotOpen !== false,
         };
       },
@@ -110,15 +118,42 @@ function useActiveRange(): DateRange | null {
   return effectiveDateRange({ dateMode, customRange }, monthFilter);
 }
 
+/** The account filter, minus accounts that no longer exist (deleted, or
+ * another sign-in). Empty = every account. */
+export function useAccountScope(): string[] {
+  const chosen = useDashboardStore((state) => state.accountIds);
+  const accounts = useAppStore((state) => state.accounts);
+  return useMemo(() => {
+    const known = new Set(accounts.map((a) => a.id));
+    const kept = chosen.filter((id) => known.has(id));
+    // Every account picked is the same as none.
+    return kept.length === accounts.length ? [] : kept;
+  }, [chosen, accounts]);
+}
+
+/** Store rows in the chosen accounts (all dates). What the ledger starts from. */
+export function useScopedTransactions(): Transaction[] {
+  const transactions = useAppStore((state) => state.transactions);
+  const scope = useAccountScope();
+  return useMemo(() => inAccounts(transactions, scope), [transactions, scope]);
+}
+
+/** Rows as the totals count them (settlements applied across every account,
+ * then narrowed to the chosen accounts), all dates. */
+export function useCountedRows(): Transaction[] {
+  const transactions = useAppStore((state) => state.transactions);
+  const scope = useAccountScope();
+  return useMemo(() => inAccounts(countedRows(transactions), scope), [transactions, scope]);
+}
+
 /** Store rows narrowed to the active date range, as the totals count them:
  * settled rows (money passed through you) drop out or keep only their
  * uncovered part. What the overview's figures and charts read. Subscribes
  * to BOTH stores so a chat correction (app store) or a date change
  * (dashboard store) re-renders live, no reload. */
 export function useDateFilteredRows(): Transaction[] {
-  const transactions = useAppStore((state) => state.transactions);
   const range = useActiveRange();
-  const counted = useMemo(() => countedRows(transactions), [transactions]);
+  const counted = useCountedRows();
   return dateFilteredRows(counted, range);
 }
 
@@ -130,6 +165,7 @@ export function useDateFilteredRows(): Transaction[] {
  */
 export function useBaselineRows(): { rows: Transaction[]; label: string } | null {
   const transactions = useAppStore((state) => state.transactions);
+  const counted = useCountedRows();
   const range = useActiveRange();
   const from = range?.from;
   const to = range?.to;
@@ -139,13 +175,13 @@ export function useBaselineRows(): { rows: Transaction[]; label: string } | null
     if (!windows?.baselineWindow) return null;
     const { baselineWindow, baselineKind } = windows;
     return {
-      rows: dateFilteredRows(countedRows(transactions), baselineWindow),
+      rows: dateFilteredRows(counted, baselineWindow),
       label:
         baselineKind === 'month'
           ? MONTHS[Number(baselineWindow.from.slice(5, 7)) - 1]!
           : `the ${Math.round((Date.parse(baselineWindow.to) - Date.parse(baselineWindow.from)) / 86400000) + 1} days before`,
     };
-  }, [transactions, from, to]);
+  }, [transactions, counted, from, to]);
 }
 
 const MONTHS = [
@@ -156,15 +192,16 @@ const MONTHS = [
 /** Spending in the active range that someone else covered (settlements). */
 export function useSettledSpend(): number {
   const transactions = useAppStore((state) => state.transactions);
+  const scope = useAccountScope();
   const range = useActiveRange();
   const from = range?.from;
   const to = range?.to;
   return useMemo(
     () =>
       settledSpend(
-        dateFilteredRows(transactions, from && to ? { from, to } : null),
+        dateFilteredRows(inAccounts(transactions, scope), from && to ? { from, to } : null),
         transactions,
       ),
-    [transactions, from, to],
+    [transactions, scope, from, to],
   );
 }

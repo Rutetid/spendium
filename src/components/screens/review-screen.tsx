@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useOpenInLedger } from '@/components/overview/panel';
 import { SettleCard } from '@/components/review/settle-card';
+import { TransferCard } from '@/components/review/transfer-card';
 import { VendorCard, type Answer } from '@/components/review/vendor-card';
 import type { Transaction } from '@/db/schema';
 import { useTransactionEdits } from '@/hooks/use-transaction-edits';
@@ -15,13 +16,15 @@ import { formatInr } from '@/lib/format';
 import { DURATION_FAST, EASE } from '@/lib/motion';
 import { normalizeMatchKey } from '@/lib/parse-statement';
 import { buildReviewQueue, type VendorGroup } from '@/lib/review-queue';
+import { suggestTransfers } from '@/lib/own-transfers';
 import { suggestSettlements } from '@/lib/settlements';
 import { useAppStore } from '@/store/use-app-store';
-import { useReviewStore, useSettlementDismissals } from '@/store/use-review-store';
+import { useReviewStore, useSettlementDismissals, useTransferDismissals } from '@/store/use-review-store';
 import { Skeleton } from './screen-states';
 
 const SAVED_HOLD_MS = 1600;
 const MAX_SETTLE_CARDS = 5;
+const MAX_TRANSFER_CARDS = 5;
 
 /** Small UPI payments with no category at all (unmarked): the Daily Expenses sweep. */
 function dailyCandidates(rows: readonly Transaction[]): Transaction[] {
@@ -53,8 +56,25 @@ export function ReviewScreen() {
   const open = useOpenInLedger();
   const dismissed = useSettlementDismissals((s) => s.dismissed);
   const dismiss = useSettlementDismissals((s) => s.dismiss);
+  const accounts = useAppStore((s) => s.accounts);
+  const transferDismissed = useTransferDismissals((s) => s.dismissed);
+  const dismissTransfer = useTransferDismissals((s) => s.dismiss);
 
   const byId = useMemo(() => new Map(transactions.map((row) => [row.id, row])), [transactions]);
+  const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+  // Only worth asking once there's more than one account to move money between.
+  const transferSuggestions = useMemo(
+    () => (accounts.length > 1 ? suggestTransfers(transactions, accounts, new Set(transferDismissed)) : []),
+    [transactions, accounts, transferDismissed],
+  );
+  // Rows already asked about as a transfer aren't offered as a settlement too.
+  const inTransferCards = useMemo(
+    () =>
+      new Set(
+        transferSuggestions.flatMap((t) => (t.kind === 'pair' ? [t.rowId, ...t.candidateIds] : [t.rowId])),
+      ),
+    [transferSuggestions],
+  );
   const settleSuggestions = useMemo(() => {
     // Credits from people with an "always ask" rule are the likeliest covers.
     const askPatterns = rules
@@ -69,9 +89,14 @@ export function ReviewScreen() {
         )
         .map((row) => row.id),
     );
-    return suggestSettlements(transactions, new Set(dismissed), prefer);
-  }, [transactions, rules, dismissed]);
+    return suggestSettlements(
+      transactions.filter((row) => !inTransferCards.has(row.id)),
+      new Set(dismissed),
+      prefer,
+    );
+  }, [transactions, rules, dismissed, inTransferCards]);
   const daily = useMemo(() => dailyCandidates(transactions), [transactions]);
+
 
   const queue = useMemo(() => buildReviewQueue(transactions, rules), [transactions, rules]);
   // Answered groups leave the queue as soon as the store updates; keep a
@@ -134,6 +159,22 @@ export function ReviewScreen() {
         ) : null}
       </header>
 
+      {transferSuggestions.length > 0 && (
+        <section className="mb-6" aria-label="Money moved between your accounts">
+          <h2 className="mb-2 text-[13px] text-muted-foreground">
+            Money moved between your accounts
+            <span className="ml-2 tabular-nums">{transferSuggestions.length}</span>
+          </h2>
+          <ol className="flex flex-col gap-3">
+            {transferSuggestions.slice(0, MAX_TRANSFER_CARDS).map((suggestion) => (
+              <li key={suggestion.rowId}>
+                <TransferCard suggestion={suggestion} byId={byId} accounts={accountById} onDismiss={dismissTransfer} />
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
       {settleSuggestions.length > 0 && (
         <section className="mb-6" aria-label="Money that passed through you">
           <h2 className="mb-2 text-[13px] text-muted-foreground">
@@ -176,7 +217,7 @@ export function ReviewScreen() {
             ))}
           </AnimatePresence>
         </ol>
-      ) : settleSuggestions.length === 0 && daily.length === 0 ? (
+      ) : settleSuggestions.length === 0 && daily.length === 0 && transferSuggestions.length === 0 ? (
         <AllCaughtUp answered={finished} />
       ) : null}
 

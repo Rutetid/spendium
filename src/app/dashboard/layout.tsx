@@ -5,6 +5,7 @@ import { AppShell } from '@/components/shell/app-shell';
 import { StoreHydrator } from '@/components/store-hydrator';
 import { db } from '@/db';
 import { rules, transactions } from '@/db/schema';
+import { listAccounts } from '@/lib/accounts-server';
 import { auth } from '@/lib/auth';
 
 /**
@@ -23,18 +24,19 @@ export default async function DashboardLayout({
     redirect('/sign-in');
   }
 
-  const [rows, userRules] = await Promise.all([
+  const [rows, userRules, userAccounts] = await Promise.all([
     db
       .select()
       .from(transactions)
       .where(eq(transactions.userId, session.user.id))
       .orderBy(desc(transactions.date)),
     db.select().from(rules).where(eq(rules.userId, session.user.id)),
+    listAccounts(db, session.user.id),
   ]);
 
   return (
     <>
-      <StoreHydrator transactions={rows} rules={userRules} />
+      <StoreHydrator transactions={rows} rules={userRules} accounts={userAccounts} />
       <AppShell email={session.user.email}>{children}</AppShell>
     </>
   );

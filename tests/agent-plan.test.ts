@@ -277,6 +277,7 @@ test('effectiveFilters: scope + call precedence — call args override for this 
     excludedCategories: ['Trading & Investments'],
     vendorPattern: undefined,
     needsReview: undefined,
+    accountIds: undefined,
   });
 
   const narrowed = effectiveFilters(base, {
@@ -378,4 +379,49 @@ test('buildAgentSystemPrompt: recent query rows list ids for references, capped'
     recentRows: [],
   });
   assert.doesNotMatch(none, /Most recent query result/);
+});
+
+test('accounts: set_accounts scopes queries, an empty list or reset clears it, call ids win for one lookup', () => {
+  let scope = applyScopeOperation(emptyScope(), { operation: 'set_accounts', accountIds: ['hdfc', 'hdfc'] });
+  assert.deepEqual(scope.accountIds, ['hdfc']);
+  const rows = [
+    row({ id: 'a', accountId: 'hdfc' }),
+    row({ id: 'b', accountId: 'sbi' }),
+  ];
+  assert.deepEqual(filterTransactions(rows, effectiveFilters(scope, {})).map((r) => r.id), ['a']);
+  assert.deepEqual(
+    filterTransactions(rows, effectiveFilters(scope, { accountIds: ['sbi'] })).map((r) => r.id),
+    ['b'],
+  );
+  assert.deepEqual(
+    filterTransactions(rows, effectiveFilters(scope, { ignoreScope: true })).map((r) => r.id),
+    ['a', 'b'],
+  );
+  scope = applyScopeOperation(scope, { operation: 'set_accounts', accountIds: [] });
+  assert.equal(scope.accountIds, undefined);
+  assert.equal(filterTransactions(rows, effectiveFilters(scope, {})).length, 2);
+  scope = applyScopeOperation(
+    applyScopeOperation(scope, { operation: 'set_accounts', accountIds: ['sbi'] }),
+    { operation: 'reset' },
+  );
+  assert.deepEqual(scope, emptyScope());
+});
+
+test('accounts in the prompt: names and the scoped account, never the stored last 4', () => {
+  const prompt = buildAgentSystemPrompt({
+    rules: [],
+    today: '2026-09-29',
+    transactionCount: 2,
+    scope: { ...emptyScope(), accountIds: ['acc-2'] },
+    accounts: [
+      { id: 'acc-1', name: 'Salary account', bankName: 'HDFC Bank' },
+      { id: 'acc-2', name: 'SBI ••2203', bankName: 'SBI' },
+    ],
+  });
+  assert.match(prompt, /\[acc-1\] Salary account \(HDFC Bank\)/);
+  assert.match(prompt, /\[acc-2\] SBI ••2203\n/);
+  assert.match(prompt, /- accounts: SBI ••2203/);
+  const single = buildAgentSystemPrompt({ rules: [], today: '2026-09-29', transactionCount: 0, scope: emptyScope() });
+  assert.match(single, /- accounts: all accounts/);
+  assert.doesNotMatch(single, /bank accounts \(id, then name\)/);
 });

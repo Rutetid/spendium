@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { count, eq } from 'drizzle-orm';
 import { db, pool } from '../src/db';
+import { defaultAccountId } from '../src/lib/accounts-server';
 import {
   statements,
   transactions,
@@ -45,7 +46,7 @@ async function ensureTestUser() {
   return created[0];
 }
 
-async function ensureStatement(userId: string) {
+async function ensureStatement(userId: string, accountId: string) {
   const existing = await db
     .select()
     .from(statements)
@@ -59,6 +60,7 @@ async function ensureStatement(userId: string) {
     .values({
       id: SEED_STATEMENT_ID,
       userId,
+      accountId,
       rawText: null,
       rawTextExpiresAt: new Date(Date.now() + RAW_TEXT_TTL_MS),
     })
@@ -79,7 +81,7 @@ interface SeedTransaction {
   tags: string[];
 }
 
-async function seedTransactions(userId: string, statementId: string) {
+async function seedTransactions(userId: string, statementId: string, accountId: string) {
   const path = join(process.cwd(), 'seed-transactions.json');
   const raw = readFileSync(path, 'utf8');
   const parsed = JSON.parse(raw) as SeedTransaction[];
@@ -92,6 +94,7 @@ async function seedTransactions(userId: string, statementId: string) {
     id: txn.id,
     statementId,
     userId,
+    accountId,
     date: txn.date,
     particulars: txn.particulars,
     amount: txn.amount,
@@ -114,8 +117,9 @@ async function seedTransactions(userId: string, statementId: string) {
 
 async function main() {
   const testUser = await ensureTestUser();
-  const statement = await ensureStatement(testUser.id);
-  await seedTransactions(testUser.id, statement.id);
+  const accountId = await defaultAccountId(db, testUser.id);
+  const statement = await ensureStatement(testUser.id, accountId);
+  await seedTransactions(testUser.id, statement.id, statement.accountId);
 
   const [row] = await db
     .select({ value: count() })

@@ -1,5 +1,6 @@
 import {
   ArrowDownLeft,
+  ArrowLeftRight,
   Bus,
   Coffee,
   CircleQuestionMark,
@@ -31,6 +32,7 @@ export const CATEGORY_ICONS: Record<CategoryType, LucideIcon> = {
   'Subscriptions & Utilities': Repeat,
   'Trading & Investments': TrendingUp,
   'Peer Transfers': Users,
+  'Own Transfers': ArrowLeftRight,
   'Bank Charges': Landmark,
   Income: ArrowDownLeft,
   Refund: RotateCcw,

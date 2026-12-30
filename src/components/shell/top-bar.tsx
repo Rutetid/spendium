@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
+import { AccountControl } from './account-control';
 import { AccountMenu } from './app-rail';
 import { LogoMark } from './logo';
 import { NAV, activeNavIndex } from './nav';
@@ -55,6 +56,7 @@ export function TopBar({
         )}
 
         <div className="ml-auto flex items-center gap-2">
+          <AccountControl />
           <RangeControl compact />
           <Button
             variant="outline"

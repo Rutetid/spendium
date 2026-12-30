@@ -29,6 +29,10 @@ function row(overrides: Partial<Transaction> & { amount: number; type: 'debit' |
     userNotes: null,
     sortOrder: null,
     settlementId: null,
+    accountId: 'a1',
+    sourcePage: null,
+    transferId: null,
+    dedupeKey: null,
     ...overrides,
   };
 }
@@ -148,6 +152,7 @@ test('settling is summarised and undone by dissolving the new settlement', () =>
 
 function parsed(particulars: string, type: 'debit' | 'credit', amount = 500): ParsedTransaction {
   return {
+    page: 1,
     date: '2026-11-10',
     particulars,
     matchKey: normalizeMatchKey(particulars),

@@ -11,6 +11,7 @@ import {
   selectForBulk,
   summarizeTransactions,
   type ChatFilterState,
+  type PromptAccount,
   type ScopeOperation,
 } from './agent-plan';
 import { CATEGORIES, type CategoryType } from './categories';
@@ -26,6 +27,8 @@ export interface AgentToolContext {
   /** Shared mutable ref holding the client-sent filter scope for this turn;
    * set_scope mutates it, query_transactions reads it. */
   scopeRef: { current: ChatFilterState };
+  /** The user's accounts — ids the model may scope to, and names for rows. */
+  accounts: readonly PromptAccount[];
 }
 
 const categoryEnum = z.enum(CATEGORIES as [CategoryType, ...CategoryType[]]);
@@ -82,6 +85,14 @@ export function createAgentTools(ctx: AgentToolContext) {
     const next = queue.then(fn, fn);
     queue = next.catch(() => undefined);
     return next;
+  };
+
+  const accountNames = new Map(ctx.accounts.map((a) => [a.id, a.name]));
+  const unknownAccounts = (ids: readonly string[]): string | null => {
+    const bad = ids.filter((id) => !accountNames.has(id));
+    return bad.length === 0
+      ? null
+      : `Error: unknown account id(s) ${bad.join(', ')}. Use ids from the accounts list.`;
   };
 
   const createRule = tool({
@@ -285,7 +296,7 @@ export function createAgentTools(ctx: AgentToolContext) {
 
   const setScope = tool({
     description:
-      'Record a change to the structured query scope (date range and category inclusions/exclusions). Refinements ("exclude X", "also exclude Y", "only show Z", "spend Sep 1-15") -> the matching operation; a fresh unrelated topic -> "reset" first. Does NOT touch the database.',
+      'Record a change to the structured query scope (date range, category inclusions/exclusions, accounts). Refinements ("exclude X", "also exclude Y", "only show Z", "spend Sep 1-15") -> the matching operation; a fresh unrelated topic -> "reset" first. Does NOT touch the database.',
     inputSchema: z.discriminatedUnion('operation', [
       z.object({
         operation: z.literal('exclude'),
@@ -312,12 +323,22 @@ export function createAgentTools(ctx: AgentToolContext) {
         ),
       }),
       z.object({ operation: z.literal('clear_date_range') }),
+      z.object({
+        operation: z.literal('set_accounts'),
+        accountIds: jsonish(z.array(z.string().min(1)).max(20)).describe(
+          'Account ids from the accounts list — a real JSON array; empty array = all accounts.',
+        ),
+      }),
       z.object({ operation: z.literal('reset') }),
     ]),
     execute: async (input: ScopeOperation) =>
       serialized(async () => {
         if (input.operation === 'set_date_range' && input.dateRange.from > input.dateRange.to) {
           return 'Error: dateRange.from is after dateRange.to.';
+        }
+        if (input.operation === 'set_accounts') {
+          const unknown = unknownAccounts(input.accountIds);
+          if (unknown) return unknown;
         }
         ctx.scopeRef.current = applyScopeOperation(ctx.scopeRef.current, input);
         return JSON.stringify({
@@ -342,6 +363,9 @@ export function createAgentTools(ctx: AgentToolContext) {
         .describe(
           'true = only rows flagged for review; false = only unflagged rows.',
         ),
+      accountIds: jsonish(z.array(z.string().min(1)).max(20))
+        .nullish()
+        .describe('Account ids for this lookup only; leave out to use the scope.'),
       ignoreScope: z
         .boolean()
         .nullish()
@@ -349,8 +373,12 @@ export function createAgentTools(ctx: AgentToolContext) {
           'true = bypass the current scope to locate a row the user referenced (for flag/mark actions). Never use for spending totals.',
         ),
     }),
-    execute: async ({ category, vendorPattern, needsReview, ignoreScope }) =>
+    execute: async ({ category, vendorPattern, needsReview, accountIds, ignoreScope }) =>
       serialized(async () => {
+        if (accountIds) {
+          const unknown = unknownAccounts(accountIds);
+          if (unknown) return unknown;
+        }
         const rows = await loadScopeRows(ctx);
         const filtered = filterTransactions(
           rows,
@@ -358,6 +386,7 @@ export function createAgentTools(ctx: AgentToolContext) {
             category: category ?? undefined,
             vendorPattern: vendorPattern ?? undefined,
             needsReview: needsReview ?? undefined,
+            accountIds: accountIds ?? undefined,
             ignoreScope: ignoreScope ?? undefined,
           }),
         );
@@ -375,6 +404,10 @@ export function createAgentTools(ctx: AgentToolContext) {
             tags: row.tags,
             isClarificationNeeded: row.isClarificationNeeded,
             settled: row.settlementId !== null,
+            ...(ctx.accounts.length > 1
+              ? { account: accountNames.get(row.accountId) ?? 'Unknown account' }
+              : {}),
+            ...(row.transferId !== null ? { ownTransfer: true } : {}),
           })),
         });
       }),
