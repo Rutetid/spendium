@@ -64,6 +64,13 @@
       "when": 1798658510729,
       "tag": "0008_custom_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798659718927,
+      "tag": "0009_custom_category_icon",
+      "breakpoints": true
     }
   ]
 }

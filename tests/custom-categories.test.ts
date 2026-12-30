@@ -22,6 +22,7 @@ const pets: CustomCategory = {
   base: 'Shopping',
   color: '#c77dd6',
   description: 'Supertails, vet visits',
+  icon: 'PawPrint',
 };
 const freelance: CustomCategory = {
   id: 'c2',
@@ -29,6 +30,7 @@ const freelance: CustomCategory = {
   base: 'Other Income',
   color: '#5fb88f',
   description: null,
+  icon: null,
 };
 
 test('baseCategory: built-ins are themselves, customs count like their base, unknown names are Other', () => {
@@ -71,6 +73,10 @@ test('create/update schemas: base must be a real built-in, empty description is 
   assert.equal(createCustomCategorySchema.safeParse({ name: 'X', base: 'Unknown' }).success, false);
   assert.equal(createCustomCategorySchema.safeParse({ name: 'X', base: 'Pets' }).success, false);
   assert.equal(updateCustomCategorySchema.safeParse({}).success, false);
+  assert.equal(made.icon, null, 'no icon picked wears the base icon');
+  assert.equal(createCustomCategorySchema.parse({ name: 'X', base: 'Other', icon: 'PawPrint' }).icon, 'PawPrint');
+  assert.equal(createCustomCategorySchema.safeParse({ name: 'X', base: 'Other', icon: 'Skull' }).success, false);
+  assert.equal(updateCustomCategorySchema.safeParse({ icon: null }).success, true);
   assert.equal(updateCustomCategorySchema.safeParse({ description: null }).success, true);
 });
 

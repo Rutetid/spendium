@@ -3,7 +3,7 @@ import { db } from '@/db';
 import { customCategories } from '@/db/schema';
 import { auth } from '@/lib/auth';
 import { CUSTOM_CATEGORY_LIMIT, customNameProblem } from '@/lib/categories';
-import { listCustomCategories } from '@/lib/custom-categories-server';
+import { listCustomCategories, toCustomCategory } from '@/lib/custom-categories-server';
 import { createCustomCategorySchema } from '@/lib/custom-category-request';
 
 export const runtime = 'nodejs';
@@ -50,6 +50,5 @@ export async function POST(req: Request) {
   });
 
   if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
-  const { id, name, base, color, description } = result.row;
-  return Response.json({ category: { id, name, base, color, description } }, { status: 201 });
+  return Response.json({ category: toCustomCategory(result.row) }, { status: 201 });
 }

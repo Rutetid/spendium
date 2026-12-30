@@ -187,6 +187,8 @@ export interface CustomCategory {
   color: string;
   /** What belongs here, for the AI. Without one, the AI never picks it. */
   description: string | null;
+  /** One of CUSTOM_ICON_NAMES; null wears the base's icon. */
+  icon: string | null;
 }
 
 /** A built-in category or one of the user's own. */
@@ -200,6 +202,43 @@ export const CUSTOM_NAME_MAX = 24;
 export const CUSTOM_BASES: CategoryType[] = CATEGORIES.filter(
   (c) => c !== 'Own Transfers' && c !== 'Unknown',
 );
+
+/** Icons offered for a custom category (lucide names; components in category-visuals). */
+export const CUSTOM_ICON_NAMES = [
+  'PawPrint',
+  'Cigarette',
+  'Coffee',
+  'Pizza',
+  'Beer',
+  'Dumbbell',
+  'Pill',
+  'Baby',
+  'Gamepad2',
+  'Music',
+  'Film',
+  'BookOpen',
+  'GraduationCap',
+  'Shirt',
+  'Scissors',
+  'Sparkles',
+  'Smartphone',
+  'Wifi',
+  'Laptop',
+  'House',
+  'Wrench',
+  'Sprout',
+  'Car',
+  'Bike',
+  'Fuel',
+  'BusFront',
+  'Plane',
+  'Gift',
+  'HandCoins',
+  'PiggyBank',
+  'Briefcase',
+  'Tag',
+] as const;
+export type CustomIconName = (typeof CUSTOM_ICON_NAMES)[number];
 
 /** Swatches offered for a new custom category. */
 export const CUSTOM_COLORS = ['#e0b45a', '#5fb88f', '#c77dd6', '#e07a7a', '#5a9fe0', '#b0b45a'];

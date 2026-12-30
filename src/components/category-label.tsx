@@ -1,6 +1,12 @@
 import { cn } from 'cn';
-import { baseCategory, categoryColor, type CategoryName } from '@/lib/categories';
-import { CATEGORY_ICONS } from '@/lib/category-visuals';
+import { baseCategory, categoryColor, customCategory, type CategoryName, type CustomIconName } from '@/lib/categories';
+import { CATEGORY_ICONS, CUSTOM_ICONS } from '@/lib/category-visuals';
+
+/** A custom category wears its chosen icon, else its base's. */
+function iconName(category: CategoryName): { custom: CustomIconName | null; base: ReturnType<typeof baseCategory> } {
+  const own = customCategory(category)?.icon as CustomIconName | null | undefined;
+  return { custom: own && own in CUSTOM_ICONS ? own : null, base: baseCategory(category) };
+}
 
 
 export function CategoryDot({ category, className }: { category: CategoryName; className?: string }) {
@@ -24,8 +30,8 @@ export function CategoryLabel({
   icon?: boolean;
   className?: string;
 }) {
-  // A custom category wears its base's icon and its own color.
-  const Icon = CATEGORY_ICONS[baseCategory(category)];
+  const { custom, base } = iconName(category);
+  const Icon = custom ? CUSTOM_ICONS[custom] : CATEGORY_ICONS[base];
   return (
     <span className={cn('inline-flex min-w-0 items-center gap-2', className)}>
       {icon ? (
@@ -55,8 +61,8 @@ export function CategoryTile({
   size?: number;
   className?: string;
 }) {
-  // A custom category wears its base's icon and its own color.
-  const Icon = CATEGORY_ICONS[baseCategory(category)];
+  const { custom, base } = iconName(category);
+  const Icon = custom ? CUSTOM_ICONS[custom] : CATEGORY_ICONS[base];
   const color = categoryColor(category);
   return (
     <span

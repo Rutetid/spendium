@@ -4,7 +4,7 @@ import { MessageSquareText } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from 'cn';
-import { NAV, activeNavIndex } from './nav';
+import { MOBILE_NAV, activeMobileIndex } from './nav';
 
 /** Mobile navigation: a bottom tab bar (thumb reach), with the copilot as a
  * fifth tab that opens the sheet instead of navigating. */
@@ -16,7 +16,7 @@ export function MobileTabs({
   onOpenCopilot: () => void;
 }) {
   const pathname = usePathname();
-  const active = activeNavIndex(pathname);
+  const active = activeMobileIndex(pathname);
   const itemClass =
     'pressable relative flex flex-1 flex-col items-center justify-center gap-1 text-[11px] transition-colors duration-150';
 
@@ -26,7 +26,7 @@ export function MobileTabs({
       className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
     >
       <ul className="flex h-16">
-        {NAV.map((item, index) => {
+        {MOBILE_NAV.map((item, index) => {
           const Icon = item.icon;
           const isActive = index === active;
           const badge = item.href === '/dashboard/review' ? reviewCount : 0;

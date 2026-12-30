@@ -16,8 +16,8 @@ import { formatDay, localIsoDate } from '@/lib/format';
 import { EASE } from '@/lib/motion';
 import { notify } from '@/lib/toast';
 import { useAppStore } from '@/store/use-app-store';
+import { RulesCategoriesSwitch } from './rules-categories-switch';
 import { Skeleton } from './screen-states';
-import { YourCategories } from './your-categories';
 
 /**
  * What Spendium has learned. Each rule is "bank text containing X is
@@ -55,8 +55,8 @@ export function RulesScreen() {
   if (rules.length === 0) {
     return (
       <div className="mx-auto max-w-3xl">
-        <YourCategories />
-        <section className="mx-auto max-w-lg pt-6 text-center">
+        <RulesCategoriesSwitch />
+        <section className="mx-auto max-w-lg pt-10 text-center">
           <h2 className="page-title text-[24px]">Nothing learned yet</h2>
           <p className="mt-2 text-[14px] text-muted-foreground">
             Answer a vendor in Review, or tell the copilot something like &ldquo;Zomato is always Food &amp;
@@ -69,7 +69,7 @@ export function RulesScreen() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <YourCategories />
+      <RulesCategoriesSwitch />
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <p className="text-[14px]">
           <span className="tabular-nums">{rules.length}</span> {rules.length === 1 ? 'rule' : 'rules'}.{' '}

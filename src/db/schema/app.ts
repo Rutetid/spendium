@@ -182,6 +182,7 @@ export const customCategories = pgTable(
     base: text('base').$type<CategoryType>().notNull(),
     color: text('color').notNull(),
     description: text('description'),
+    icon: text('icon'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [uniqueIndex('custom_categories_user_name_idx').on(table.userId, table.name)],

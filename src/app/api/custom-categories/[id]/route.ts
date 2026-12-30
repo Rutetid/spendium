@@ -3,7 +3,11 @@ import { db } from '@/db';
 import { customCategories, rules, transactions } from '@/db/schema';
 import { auth } from '@/lib/auth';
 import { customNameProblem } from '@/lib/categories';
-import { listCustomCategories, renameCategoryEverywhere } from '@/lib/custom-categories-server';
+import {
+  listCustomCategories,
+  renameCategoryEverywhere,
+  toCustomCategory,
+} from '@/lib/custom-categories-server';
 import { updateCustomCategorySchema } from '@/lib/custom-category-request';
 
 export const runtime = 'nodejs';
@@ -75,9 +79,9 @@ export async function DELETE(req: Request, ctx: RouteContext<'/api/custom-catego
 type Row = typeof customCategories.$inferSelect;
 
 async function withChanged(userId: string, row: Row, renamed: boolean) {
-  const { id, name, base, color, description } = row;
+  const { name } = row;
   return {
-    category: { id, name, base, color, description },
+    category: toCustomCategory(row),
     ...(renamed ? await changedUnder(userId, name) : { transactions: [], rules: [] }),
   };
 }

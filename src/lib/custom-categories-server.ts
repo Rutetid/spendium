@@ -16,7 +16,14 @@ const columns = {
   base: customCategories.base,
   color: customCategories.color,
   description: customCategories.description,
+  icon: customCategories.icon,
 };
+
+/** A stored row as the client sees it. Typed, so a new column can't be left out. */
+export function toCustomCategory(row: typeof customCategories.$inferSelect): CustomCategory {
+  const { id, name, base, color, description, icon } = row;
+  return { id, name, base, color, description, icon };
+}
 
 export async function listCustomCategories(db: Executor, userId: string): Promise<CustomCategory[]> {
   return db

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   CUSTOM_BASES,
+  CUSTOM_ICON_NAMES,
   CUSTOM_COLORS,
   CUSTOM_NAME_MAX,
   type CategoryType,
@@ -13,6 +14,7 @@ import {
  */
 const base = z.enum(CUSTOM_BASES as [CategoryType, ...CategoryType[]]);
 const color = z.string().regex(/^#[0-9a-f]{6}$/i).default(CUSTOM_COLORS[0]!);
+const icon = z.enum(CUSTOM_ICON_NAMES).nullable();
 const description = z
   .string()
   .trim()
@@ -26,6 +28,7 @@ export const createCustomCategorySchema = z
     base,
     color,
     description: description.optional().default(null),
+    icon: icon.optional().default(null),
   })
   .strict();
 
@@ -35,6 +38,7 @@ export const updateCustomCategorySchema = z
     base: base.optional(),
     color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
     description: description.optional(),
+    icon: icon.optional(),
   })
   .strict()
   .refine((body) => Object.values(body).some((v) => v !== undefined), {

@@ -1,12 +1,17 @@
 'use client';
 
 import { Combobox } from '@base-ui/react/combobox';
-import { Check, Plus, Search } from 'lucide-react';
+import { Check, Pencil, Plus, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { cn } from 'cn';
 import { CategoryLabel } from '@/components/category-label';
 import { CustomCategoryDialog } from '@/components/custom-category-dialog';
-import { CATEGORY_GROUPS, CUSTOM_BASES, type CategoryName } from '@/lib/categories';
+import {
+  CATEGORY_GROUPS,
+  CUSTOM_BASES,
+  type CategoryName,
+  type CustomCategory,
+} from '@/lib/categories';
 import { useAppStore } from '@/store/use-app-store';
 
 type Group = { value: string; items: CategoryName[] };
@@ -35,7 +40,17 @@ function useGroups(builtInOnly = false): Group[] {
 const popupClass =
   'w-64 origin-(--transform-origin) overflow-hidden rounded-lg border border-border-strong bg-popover text-popover-foreground shadow-(--shadow-float) outline-none transition-[opacity,scale] duration-200 ease-smooth data-starting-style:scale-[0.97] data-starting-style:opacity-0 data-ending-style:scale-[0.99] data-ending-style:opacity-0 data-ending-style:duration-150 motion-reduce:data-starting-style:scale-100';
 
-function PickerBody({ placeholder, onNew }: { placeholder: string; onNew?: () => void }) {
+function PickerBody({
+  placeholder,
+  onNew,
+  onEdit,
+}: {
+  placeholder: string;
+  onNew?: () => void;
+  /** Shows a pencil on the user's own categories. */
+  onEdit?: (category: CustomCategory) => void;
+}) {
+  const customs = useAppStore((s) => s.customCategories);
   return (
     <>
       <div className="flex items-center gap-2 border-b border-border px-2.5">
@@ -59,9 +74,13 @@ function PickerBody({ placeholder, onNew }: { placeholder: string; onNew?: () =>
                 <Combobox.Item
                   key={category}
                   value={category}
-                  className="grid cursor-default grid-cols-[1fr_auto] items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-muted-foreground outline-none select-none data-highlighted:bg-raised data-highlighted:text-foreground data-selected:text-foreground"
+                  className="group/item grid cursor-default grid-cols-[1fr_auto_auto] items-center gap-1 rounded-md px-2 py-1.5 text-[13px] text-muted-foreground outline-none select-none data-highlighted:bg-raised data-highlighted:text-foreground data-selected:text-foreground"
                 >
                   <CategoryLabel category={category} icon />
+                  <EditButton
+                    custom={onEdit ? customs.find((c) => c.name === category) : undefined}
+                    onEdit={onEdit}
+                  />
                   <Combobox.ItemIndicator>
                     <Check className="size-3.5 text-accent" strokeWidth={2} />
                   </Combobox.ItemIndicator>
@@ -82,6 +101,38 @@ function PickerBody({ placeholder, onNew }: { placeholder: string; onNew?: () =>
         </button>
       )}
     </>
+  );
+}
+
+/** Pencil on one of the user's own categories; never selects the row. */
+function EditButton({
+  custom,
+  onEdit,
+}: {
+  custom: CustomCategory | undefined;
+  onEdit?: (category: CustomCategory) => void;
+}) {
+  if (!custom || !onEdit) return <span />;
+  const stop = (event: React.SyntheticEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  return (
+    <button
+      type="button"
+      aria-label={`Edit ${custom.name}`}
+      title={`Edit ${custom.name}`}
+      onPointerDown={stop}
+      onMouseDown={stop}
+      onPointerUp={stop}
+      onClick={(event) => {
+        stop(event);
+        onEdit(custom);
+      }}
+      className="grid size-6 place-items-center rounded text-subtle opacity-0 outline-none group-data-highlighted/item:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+    >
+      <Pencil className="size-3" strokeWidth={1.8} />
+    </button>
   );
 }
 
@@ -108,7 +159,8 @@ export function CategoryPicker({
   const groups = useGroups(builtInOnly);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [making, setMaking] = useState(false);
+  // null: closed; {}: making one; { editing }: editing one of theirs.
+  const [dialog, setDialog] = useState<{ editing?: CustomCategory } | null>(null);
   return (
     <>
       <Combobox.Root
@@ -136,7 +188,15 @@ export function CategoryPicker({
                     ? undefined
                     : () => {
                         setOpen(false);
-                        setMaking(true);
+                        setDialog({});
+                      }
+                }
+                onEdit={
+                  builtInOnly
+                    ? undefined
+                    : (editing) => {
+                        setOpen(false);
+                        setDialog({ editing });
                       }
                 }
               />
@@ -146,10 +206,12 @@ export function CategoryPicker({
       </Combobox.Root>
       {!builtInOnly && (
         <CustomCategoryDialog
-          open={making}
-          onOpenChange={setMaking}
+          open={dialog !== null}
+          onOpenChange={(next) => !next && setDialog(null)}
+          editing={dialog?.editing}
           initialName={query}
-          onSaved={(made) => onSelect(made.name)}
+          // A new one is picked for this row; an edited one renames its rows itself.
+          onSaved={(saved) => !dialog?.editing && onSelect(saved.name)}
         />
       )}
     </>
