@@ -1,6 +1,6 @@
 import type { Transaction } from '@/db/schema';
 import type { RuleRecord } from './agent-plan';
-import type { CategoryType } from './categories';
+import type { CategoryName } from './categories';
 import { reviewState, type ReviewState } from './dashboard';
 import { prettyVendor } from './vendor';
 
@@ -9,7 +9,7 @@ import { prettyVendor } from './vendor';
 export interface TableFilters {
   query: string;
   type: 'all' | 'debit' | 'credit';
-  categories: CategoryType[];
+  categories: CategoryName[];
   tags: string[];
   /** needs-review = unknown + conflict; suggested = medium-confidence guesses */
   status: 'all' | 'needs-review' | 'suggested';

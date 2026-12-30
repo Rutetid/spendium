@@ -30,7 +30,7 @@ test('groups flagged rows by vendor; repeat or big vendors are worth a rule', ()
       txn({ particulars: upi('kanishka'), amount: 40, date: '2026-09-09' }), // 3 payments
       txn({ particulars: upi('Croma'), amount: 2400 }), // one big payment
       txn({ particulars: upi('Ravi'), amount: 300 }), // one-off
-      txn({ particulars: upi('Swiggy'), amount: 99, isClarificationNeeded: false, category: 'Food & Grocery' }), // settled
+      txn({ particulars: upi('Swiggy'), amount: 99, isClarificationNeeded: false, category: 'Food & Dining' }), // settled
     ],
     [],
   );
@@ -46,15 +46,15 @@ test('groups flagged rows by vendor; repeat or big vendors are worth a rule', ()
 
 test('one-tap guess only when every suggested row agrees', () => {
   const agree = buildReviewQueue(
-    [1, 2, 3].map(() => txn({ particulars: upi('Uber'), amount: 400, category: 'Transport' })),
+    [1, 2, 3].map(() => txn({ particulars: upi('Uber'), amount: 400, category: 'Transport & Fuel' })),
     [],
   );
   assert.equal(agree.vendors[0]!.state, 'suggested');
-  assert.equal(agree.vendors[0]!.guess, 'Transport');
+  assert.equal(agree.vendors[0]!.guess, 'Transport & Fuel');
   const split = buildReviewQueue(
     [
-      txn({ particulars: upi('Uber'), amount: 600, category: 'Transport' }),
-      txn({ particulars: upi('Uber'), amount: 600, category: 'Travel & Trips' }),
+      txn({ particulars: upi('Uber'), amount: 600, category: 'Transport & Fuel' }),
+      txn({ particulars: upi('Uber'), amount: 600, category: 'Travel' }),
     ],
     [],
   );
@@ -63,11 +63,11 @@ test('one-tap guess only when every suggested row agrees', () => {
 
 test('rule conflicts outrank unknowns and list the disagreeing categories', () => {
   const q = buildReviewQueue(
-    [txn({ particulars: upi('Bitcant'), amount: 1500, category: 'Food & Grocery' })],
-    [{ id: 'r', vendorPattern: 'bitcant', category: 'Food & Grocery', confidence: 1, alternates: ['Other'] }],
+    [txn({ particulars: upi('Bitcant'), amount: 1500, category: 'Food & Dining' })],
+    [{ id: 'r', vendorPattern: 'bitcant', category: 'Food & Dining', confidence: 1, alternates: ['Other'] }],
   );
   assert.equal(q.vendors[0]!.state, 'conflict');
-  assert.deepEqual(q.vendors[0]!.conflicting, ['Food & Grocery', 'Other']);
+  assert.deepEqual(q.vendors[0]!.conflicting, ['Food & Dining', 'Other']);
 });
 
 test('caps at 10 vendors, counts the overflow, keeps short names out of rules', () => {

@@ -19,7 +19,7 @@ function rule(overrides: Partial<RuleRecord>): RuleRecord {
   return {
     id: 'r1',
     vendorPattern: 'bitcant',
-    category: 'Food & Grocery',
+    category: 'Food & Dining',
     confidence: 1,
     alternates: [],
     ...overrides,
@@ -41,11 +41,11 @@ function row(overrides: Partial<SummaryRow>): SummaryRow {
 }
 
 test('planRuleChange: new pattern inserts, normalized exactly like Step 2', () => {
-  const plan = planRuleChange([], 'BITCANT!! ', 'Food & Grocery');
+  const plan = planRuleChange([], 'BITCANT!! ', 'Food & Dining');
   assert.deepEqual(plan, {
     action: 'insert',
     vendorPattern: 'bitcant',
-    category: 'Food & Grocery',
+    category: 'Food & Dining',
   });
 });
 
@@ -53,7 +53,7 @@ test('planRuleChange: same category is a noop, not a duplicate rule', () => {
   const plan = planRuleChange(
     [rule({})],
     'Bitcant',
-    'Food & Grocery',
+    'Food & Dining',
   );
   assert.equal(plan.action, 'noop');
   assert.equal(
@@ -64,22 +64,22 @@ test('planRuleChange: same category is a noop, not a duplicate rule', () => {
 
 test('planRuleChange: different category lands in alternates, never overwrites', () => {
   const plan = planRuleChange(
-    [rule({ category: 'Trading & Investments' })],
+    [rule({ category: 'Investments' })],
     'bitcant',
-    'Food & Grocery',
+    'Food & Dining',
   );
   assert.equal(plan.action, 'append-alternate');
   if (plan.action === 'append-alternate') {
     assert.equal(plan.ruleId, 'r1');
-    assert.equal(plan.newAlternate, 'Food & Grocery');
+    assert.equal(plan.newAlternate, 'Food & Dining');
   }
 });
 
 test('planRuleChange: repeat conflict is idempotent (already an alternate)', () => {
   const plan = planRuleChange(
-    [rule({ category: 'Trading & Investments', alternates: ['Food & Grocery'] })],
+    [rule({ category: 'Investments', alternates: ['Food & Dining'] })],
     'bitcant',
-    'Food & Grocery',
+    'Food & Dining',
   );
   assert.equal(plan.action, 'noop');
   assert.equal(
@@ -96,18 +96,18 @@ test('planRuleChange: pattern without letters/digits never matches everything', 
 
 test('filterTransactions: category, inclusive date bounds, needsReview', () => {
   const rows = [
-    row({ id: 'a', date: '2026-09-01', category: 'Food & Grocery' }),
+    row({ id: 'a', date: '2026-09-01', category: 'Food & Dining' }),
     row({ id: 'b', date: '2026-09-30', category: 'Other' }),
     row({
       id: 'c',
       date: '2026-08-15',
-      category: 'Food & Grocery',
+      category: 'Food & Dining',
       isClarificationNeeded: true,
     }),
-    row({ id: 'd', date: '2026-10-01', category: 'Food & Grocery' }),
+    row({ id: 'd', date: '2026-10-01', category: 'Food & Dining' }),
   ];
   const foodSept = filterTransactions(rows, {
-    category: 'Food & Grocery',
+    category: 'Food & Dining',
     dateRange: { from: '2026-09-01', to: '2026-09-30' },
   });
   assert.deepEqual(foodSept.map((r) => r.id), ['a']);
@@ -181,8 +181,8 @@ test('buildAgentSystemPrompt: date, categories, rule state, both-tool guidance, 
     rules: [
       rule({
         vendorPattern: 'kanishka',
-        category: 'Trading & Investments',
-        alternates: ['Food & Grocery'],
+        category: 'Investments',
+        alternates: ['Food & Dining'],
       }),
     ],
     today: '2026-09-29',
@@ -191,10 +191,10 @@ test('buildAgentSystemPrompt: date, categories, rule state, both-tool guidance, 
   });
   assert.match(prompt, /Today's date: 2026-09-29/);
   assert.match(prompt, /currently shows 74 transaction/);
-  assert.match(prompt, /Food & Grocery/);
-  assert.match(prompt, /Bank Charges/);
-  assert.match(prompt, /description contains "kanishka" -> Trading & Investments/);
-  assert.match(prompt, /alternates: Food & Grocery/);
+  assert.match(prompt, /Food & Dining/);
+  assert.match(prompt, /Fees & Charges/);
+  assert.match(prompt, /description contains "kanishka" -> Investments/);
+  assert.match(prompt, /alternates: Food & Dining/);
   assert.match(prompt, /create_rule AND apply_bulk_edit TOGETHER/);
   assert.match(prompt, /never add or estimate amounts yourself/);
   assert.match(prompt, /Never invent figures/);
@@ -215,34 +215,34 @@ test('applyScopeOperation: union semantics — exclude/unexclude dedupe, inclusi
 
   scope = applyScopeOperation(scope, {
     operation: 'exclude',
-    categories: ['Trading & Investments'],
+    categories: ['Investments'],
   });
   scope = applyScopeOperation(scope, {
     operation: 'exclude',
-    categories: ['Trading & Investments', 'Peer Transfers'],
+    categories: ['Investments', 'Peer Transfers'],
   });
   assert.deepEqual(scope.excludedCategories, [
-    'Trading & Investments',
+    'Investments',
     'Peer Transfers',
   ]);
 
   scope = applyScopeOperation(scope, {
     operation: 'unexclude',
-    categories: ['Trading & Investments'],
+    categories: ['Investments'],
   });
   assert.deepEqual(scope.excludedCategories, ['Peer Transfers']);
 
   scope = applyScopeOperation(scope, {
     operation: 'set_inclusions',
-    categories: ['Food & Grocery'],
+    categories: ['Food & Dining'],
   });
   scope = applyScopeOperation(scope, {
     operation: 'set_inclusions',
-    categories: ['Travel & Trips', 'Subscriptions & Utilities'],
+    categories: ['Travel', 'Bills & Utilities'],
   });
   assert.deepEqual(scope.includedCategories, [
-    'Travel & Trips',
-    'Subscriptions & Utilities',
+    'Travel',
+    'Bills & Utilities',
   ]);
   scope = applyScopeOperation(scope, {
     operation: 'set_inclusions',
@@ -266,7 +266,7 @@ test('applyScopeOperation: union semantics — exclude/unexclude dedupe, inclusi
 test('effectiveFilters: scope + call precedence — call args override for this call, base exclusions always apply', () => {
   const base: ChatFilterState = {
     dateRange: { from: '2026-09-01', to: '2026-09-30' },
-    excludedCategories: ['Trading & Investments'],
+    excludedCategories: ['Investments'],
     includedCategories: [],
   };
 
@@ -274,7 +274,7 @@ test('effectiveFilters: scope + call precedence — call args override for this 
   assert.deepEqual(fromBase, {
     dateRange: { from: '2026-09-01', to: '2026-09-30' },
     includedCategories: undefined,
-    excludedCategories: ['Trading & Investments'],
+    excludedCategories: ['Investments'],
     vendorPattern: undefined,
     needsReview: undefined,
     accountIds: undefined,
@@ -285,11 +285,11 @@ test('effectiveFilters: scope + call precedence — call args override for this 
     vendorPattern: 'groww',
   });
   assert.deepEqual(narrowed.dateRange, { from: '2026-09-01', to: '2026-09-15' });
-  assert.deepEqual(narrowed.excludedCategories, ['Trading & Investments']);
+  assert.deepEqual(narrowed.excludedCategories, ['Investments']);
   assert.equal(narrowed.vendorPattern, 'groww');
 
-  const singleCategory = effectiveFilters(base, { category: 'Food & Grocery' });
-  assert.deepEqual(singleCategory.includedCategories, ['Food & Grocery']);
+  const singleCategory = effectiveFilters(base, { category: 'Food & Dining' });
+  assert.deepEqual(singleCategory.includedCategories, ['Food & Dining']);
 
   const ignored = effectiveFilters(base, {
     vendorPattern: 'groww',
@@ -302,24 +302,24 @@ test('effectiveFilters: scope + call precedence — call args override for this 
 
 test('filterTransactions: excluded/included category sets compose with dates', () => {
   const rows = [
-    row({ id: 'trade', category: 'Trading & Investments', amount: 500 }),
-    row({ id: 'food', category: 'Food & Grocery', amount: 100 }),
+    row({ id: 'trade', category: 'Investments', amount: 500 }),
+    row({ id: 'food', category: 'Food & Dining', amount: 100 }),
     row({ id: 'peer', category: 'Peer Transfers', amount: 700 }),
     row({ id: 'uncat', category: null, amount: 50 }),
   ];
 
   const excl = filterTransactions(rows, {
-    excludedCategories: ['Trading & Investments', 'Peer Transfers'],
+    excludedCategories: ['Investments', 'Peer Transfers'],
   });
   assert.deepEqual(excl.map((r) => r.id), ['food', 'uncat']);
 
   const incl = filterTransactions(rows, {
-    includedCategories: ['Food & Grocery', 'Peer Transfers'],
+    includedCategories: ['Food & Dining', 'Peer Transfers'],
   });
   assert.deepEqual(incl.map((r) => r.id), ['food', 'peer']);
 
   const both = filterTransactions(rows, {
-    includedCategories: ['Food & Grocery', 'Peer Transfers'],
+    includedCategories: ['Food & Dining', 'Peer Transfers'],
     excludedCategories: ['Peer Transfers'],
     dateRange: { from: '2026-09-01', to: '2026-09-30' },
   });
@@ -333,13 +333,13 @@ test('buildAgentSystemPrompt: scope section, set_scope tool, reset-on-fresh rule
     transactionCount: 74,
     scope: {
       dateRange: { from: '2026-09-01', to: '2026-09-15' },
-      excludedCategories: ['Trading & Investments'],
+      excludedCategories: ['Investments'],
       includedCategories: [],
     },
   });
   assert.match(prompt, /Current query scope \(structured/);
   assert.match(prompt, /date range: 2026-09-01 to 2026-09-15/);
-  assert.match(prompt, /excluded categories: Trading & Investments/);
+  assert.match(prompt, /excluded categories: Investments/);
   assert.match(prompt, /included categories: none/);
   assert.match(prompt, /set_scope: record scope changes/);
   assert.match(prompt, /call set_scope with operation "reset" FIRST/);

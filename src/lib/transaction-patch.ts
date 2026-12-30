@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { CategorySource } from '@/db/schema';
-import { CATEGORIES, type CategoryType } from './categories';
+import { CATEGORIES, type CategoryName } from './categories';
 
 /**
  * PATCH /api/transactions payload. Pure (no I/O) so it is unit-tested
@@ -15,7 +15,8 @@ import { CATEGORIES, type CategoryType } from './categories';
  *   so vendor-wide answers leave it alone, unless the source is sent
  *   explicitly (Undo restores the previous one).
  */
-const categoryEnum = z.enum(CATEGORIES as [CategoryType, ...CategoryType[]]);
+// Checked against the user's own list in parseTransactionPatch.
+const categoryEnum = z.string().min(1).max(40);
 const idSchema = z.string().min(1).max(64);
 
 const patchSchema = z
@@ -45,7 +46,7 @@ const patchSchema = z
   );
 
 export interface TransactionUpdate {
-  category?: CategoryType;
+  category?: CategoryName;
   userNotes?: string | null;
   tags?: string[];
   isClarificationNeeded?: boolean;
@@ -57,12 +58,19 @@ export type ParsedPatch =
   | { ok: true; ids: string[]; legacy: boolean; update: TransactionUpdate }
   | { ok: false; error: string };
 
-export function parseTransactionPatch(body: unknown): ParsedPatch {
+/** `allowed`: every category this user may set (built-ins plus their own). */
+export function parseTransactionPatch(
+  body: unknown,
+  allowed: readonly CategoryName[] = CATEGORIES,
+): ParsedPatch {
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
     return { ok: false, error: 'Invalid update payload.' };
   }
   const data = parsed.data;
+  if (data.category !== undefined && !allowed.includes(data.category)) {
+    return { ok: false, error: 'Invalid update payload.' };
+  }
   const ids = [...new Set(data.ids ?? [data.id!])];
   const update: TransactionUpdate = {};
   if (data.category !== undefined) {

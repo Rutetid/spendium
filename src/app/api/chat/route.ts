@@ -16,7 +16,8 @@ import {
   type ChatFilterState,
   type RecentQueryRow,
 } from '@/lib/agent-plan';
-import { CATEGORIES, type CategoryType } from '@/lib/categories';
+import { allCategoryNames } from '@/lib/categories';
+import { listCustomCategories } from '@/lib/custom-categories-server';
 import { auth } from '@/lib/auth';
 import { APP_TIME_ZONE, localIsoDate } from '@/lib/format';
 import { sanitizeForLlm } from '@/lib/sanitize-for-llm';
@@ -35,7 +36,8 @@ const contextMessageSchema = z.object({
   content: z.string().max(50_000),
 });
 
-const categoryEnum = z.enum(CATEGORIES as [CategoryType, ...CategoryType[]]);
+// Names are checked against the user's own list once the session is known.
+const categoryEnum = z.string().min(1).max(40);
 const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'expected an ISO date, e.g. 2026-09-01');
@@ -45,8 +47,8 @@ const isoDate = z
  * survive the 1-message context window. */
 const filterStateSchema = z.object({
   dateRange: z.object({ from: isoDate, to: isoDate }).optional(),
-  excludedCategories: z.array(categoryEnum).max(20).default([]),
-  includedCategories: z.array(categoryEnum).max(20).default([]),
+  excludedCategories: z.array(categoryEnum).max(30).default([]),
+  includedCategories: z.array(categoryEnum).max(30).default([]),
   accountIds: z.array(z.string().min(1)).max(20).optional(),
 });
 
@@ -133,6 +135,14 @@ export async function POST(req: Request) {
     .select()
     .from(rules)
     .where(eq(rules.userId, userId));
+  const customCategories = await listCustomCategories(db, userId);
+  const allowedCategories = allCategoryNames(customCategories);
+  // A scope naming a category that no longer exists would match nothing.
+  scopeRef.current = {
+    ...scopeRef.current,
+    excludedCategories: scopeRef.current.excludedCategories.filter((c) => allowedCategories.includes(c)),
+    includedCategories: scopeRef.current.includedCategories.filter((c) => allowedCategories.includes(c)),
+  };
 
   if (!hasLlmProviders()) {
     return Response.json(
@@ -161,6 +171,7 @@ export async function POST(req: Request) {
           transactionCount: scopeIds.length,
           scope: scopeRef.current,
           accounts: userAccounts,
+          customCategories,
           // Re-sanitize the echoed rows at the prompt boundary — tool output
           // is already sanitized at the source, but stale rows persisted by
           // older clients (localStorage) may still be raw.
@@ -177,7 +188,13 @@ export async function POST(req: Request) {
           ...contextMessages,
           { role: 'user' as const, content: message },
         ],
-        tools: createAgentTools({ userId, scopeIds, scopeRef, accounts: userAccounts }),
+        tools: createAgentTools({
+          userId,
+          scopeIds,
+          scopeRef,
+          accounts: userAccounts,
+          categories: allowedCategories,
+        }),
         stopWhen: stepCountIs(5),
         // Per-provider SDK retries ride out retryable rate-limit windows in
         // place (same behavior as the old single-provider maxRetries: 6);

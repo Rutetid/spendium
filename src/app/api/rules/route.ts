@@ -1,5 +1,6 @@
 import { db } from '@/db';
 import { auth } from '@/lib/auth';
+import { allowedCategoryNames } from '@/lib/custom-categories-server';
 import { parseRuleRequest } from '@/lib/rule-request';
 import { runVendorAnswer } from '@/lib/vendor-answer-server';
 
@@ -27,11 +28,11 @@ export async function POST(req: Request) {
   } catch {
     return Response.json({ error: 'Invalid JSON body.' }, { status: 400 });
   }
-  const parsed = parseRuleRequest(body);
+  const userId = session.user.id;
+  const parsed = parseRuleRequest(body, await allowedCategoryNames(db, userId));
   if (!parsed.ok) {
     return Response.json({ error: parsed.error }, { status: 400 });
   }
-  const userId = session.user.id;
 
   const result = await db.transaction((tx) =>
     runVendorAnswer(tx, userId, {

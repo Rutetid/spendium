@@ -1,6 +1,13 @@
 import { NoObjectGeneratedError, Output, generateText } from 'ai';
 import { z } from 'zod';
-import { isSmallUpiDebit, LLM_CATEGORIES, type CategoryType } from './categories';
+import {
+  categoryGuide,
+  customCategoryGuide,
+  isSmallUpiDebit,
+  LLM_CATEGORIES,
+  type CategoryName,
+  type CustomCategory,
+} from './categories';
 import { hasLlmProviders, withLlmFallback } from './llm-provider';
 import type { MatchedTransaction } from './match-rules';
 import { sanitizeForLlm } from './sanitize-for-llm';
@@ -15,11 +22,17 @@ import { sanitizeForLlm } from './sanitize-for-llm';
  * the prompt's high/low guidance; `mergeLlmResults` treats anything below
  * `high` as low confidence (flagged for review).
  */
-export const llmResultSchema = z.object({
-  category: z.enum(LLM_CATEGORIES as [CategoryType, ...CategoryType[]]),
-  tags: z.array(z.string()),
-  confidence: z.enum(['high', 'medium', 'low']),
-});
+export function llmResultSchemaFor(customs: readonly CustomCategory[] = []) {
+  // Only custom categories with a description are offered (see customCategoryGuide).
+  const names = [...LLM_CATEGORIES, ...customs.filter((c) => c.description).map((c) => c.name)];
+  return z.object({
+    category: z.enum(names as [CategoryName, ...CategoryName[]]),
+    tags: z.array(z.string()),
+    confidence: z.enum(['high', 'medium', 'low']),
+  });
+}
+
+export const llmResultSchema = llmResultSchemaFor();
 
 export type LlmResult = z.infer<typeof llmResultSchema>;
 
@@ -143,31 +156,49 @@ export function mergeLlmResults(
   return merged;
 }
 
-/**
- * PLACEHOLDER few-shot set — hardcoded example categorizations using vendors
- * from the real test fixture. Replace with real per-user confirmed
- * categorizations once Phase 3 (rule management / user corrections) exists.
- */
+/** Common Indian merchants, so the model sees the splits that matter most
+ * (eating out vs groceries, cab vs trip, card bill vs shopping). */
 const FEW_SHOT_EXAMPLES = [
-  'GROWW -> Trading & Investments',
-  'Blinkit -> Food & Grocery',
-  'Flipkart -> General Shopping & Electronics',
-  'IRCTC -> Travel & Trips',
-  'SWIGGY -> Food & Grocery',
+  'SWIGGY -> Food & Dining',
+  'ZOMATO -> Food & Dining',
+  'Blinkit -> Groceries',
+  'Zepto -> Groceries',
+  'RAPIDO -> Transport & Fuel',
+  'IRCTC -> Travel',
+  'Flipkart -> Shopping',
+  'BESCOM -> Bills & Utilities',
+  'Airtel recharge -> Bills & Utilities',
+  'NETFLIX -> Entertainment',
+  'CRED / credit card bill -> EMI & Loans',
+  'LIC -> Insurance',
+  'GROWW / Zerodha -> Investments',
+  'Int.Pd (interest) -> Other Income',
+  'SALARY from an employer -> Salary',
 ].join('\n');
 
-export function buildPrompt(payload: readonly LlmPayloadRow[]): string {
+export function buildPrompt(
+  payload: readonly LlmPayloadRow[],
+  customs: readonly CustomCategory[] = [],
+): string {
+  const own = customCategoryGuide(customs);
+  const ownSection = own
+    ? `\n\nThe user also made their own categories. They take priority: when a transaction matches one's description, answer with that category, never the built-in it replaces:\n${own}`
+    : '';
   const list = payload
     .map((row) => `${row.i}. [${row.type} ₹${row.amount.toFixed(2)}] ${row.description}`)
     .join('\n');
-  return `Categorize bank transactions into exactly one category from this fixed list:
-${LLM_CATEGORIES.join(', ')}
+  return `Categorize an Indian user's bank transactions into exactly one category from this fixed list. Users range from college students to working professionals, in metros and smaller cities.
+
+Categories (exact strings) and what belongs in each:
+${categoryGuide(LLM_CATEGORIES)}${ownSection}
+
+Direction matters: Salary, Other Income and Refund are for money in; spending categories are for money out. Money in from an investment platform (Groww, Zerodha, FD closure) is Investments.
 
 Output format: a JSON object {"elements": [...]} containing exactly ${payload.length} elements, one per input transaction, in the same order (element i corresponds to transaction i). Each element must be {"category": "<one category from the list>", "tags": ["short", "labels"], "confidence": "high" | "medium" | "low"}.
 
-Use the amount as a clue: a small payment to a person is usually food, transport or a daily purchase; a large one is more likely rent, a transfer or an investment.
+Use the amount as a clue: a small payment to a person is usually food, transport, a kirana shop or a daily purchase; a large one is more likely rent, a transfer or an investment.
 
-Daily Expenses: everyday payments to individuals (an auto, a snack, a street vendor), typically up to a few hundred rupees. Prefer a specific category (Transport, Food & Grocery…) whenever the description tells you one.
+Daily Expenses is the fallback for small everyday payments to individuals. Prefer a specific category (Transport & Fuel, Food & Dining, Groceries…) whenever the description tells you one.
 
 When a payment goes to an individual, is larger than an everyday spend, and you can't tell what it was for, answer "Unknown" with confidence "low". Don't guess.
 
@@ -175,7 +206,7 @@ Confidence: "high" when the description clearly implies the category; "medium" w
 
 Tags: 0 to 3 short labels (merchant/channel), no personal data.
 
-Example categorizations (PLACEHOLDER set — swap for real confirmed rules later):
+Example categorizations:
 ${FEW_SHOT_EXAMPLES}
 
 Transactions:
@@ -225,6 +256,7 @@ export function buildRawLogLine(info: {
  */
 export async function categorizeTransactions(
   transactions: readonly MatchedTransaction[],
+  customs: readonly CustomCategory[] = [],
 ): Promise<MatchedTransaction[]> {
   const payload = buildLlmPayload(transactions);
   if (payload.length === 0) {
@@ -244,11 +276,11 @@ export async function categorizeTransactions(
         return generateText({
           model,
           output: Output.array({
-            element: llmResultSchema,
+            element: llmResultSchemaFor(customs),
             minItems: payload.length,
             maxItems: payload.length,
           }),
-          prompt: buildPrompt(payload),
+          prompt: buildPrompt(payload, customs),
           // Per-provider retries as in the chat route — exhausted retries fall
           // through withLlmFallback to the next provider (see llm-provider.ts).
           maxRetries: provider.retries,
@@ -287,7 +319,7 @@ export async function categorizeTransactions(
 }
 
 /** Unmarked: the categoriser gave no category (a low-confidence guess lands as Unknown). */
-const DAILY_ELIGIBLE = new Set<CategoryType | null>([null, 'Unknown']);
+const DAILY_ELIGIBLE = new Set<CategoryName | null>([null, 'Unknown']);
 
 /**
  * Small UPI payments nothing could place (a ₹25 auto, a ₹40 snack, each to a

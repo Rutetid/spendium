@@ -3,6 +3,7 @@ import { db } from '@/db';
 import { accounts, statements, transactions } from '@/db/schema';
 import { auth } from '@/lib/auth';
 import { parseTransactionDelete } from '@/lib/transaction-delete';
+import { allowedCategoryNames } from '@/lib/custom-categories-server';
 import { parseTransactionPatch } from '@/lib/transaction-patch';
 import { releaseTransfers, transferIdsOf } from '@/lib/transfers-server';
 
@@ -23,7 +24,7 @@ export async function PATCH(req: Request) {
   } catch {
     return Response.json({ error: 'Invalid JSON body.' }, { status: 400 });
   }
-  const parsed = parseTransactionPatch(body);
+  const parsed = parseTransactionPatch(body, await allowedCategoryNames(db, session.user.id));
   if (!parsed.ok) {
     return Response.json({ error: parsed.error }, { status: 400 });
   }

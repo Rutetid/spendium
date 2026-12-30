@@ -2,14 +2,14 @@
 
 import { useMutation } from '@tanstack/react-query';
 import type { Transaction } from '@/db/schema';
-import type { CategoryType } from '@/lib/categories';
+import type { CategoryName } from '@/lib/categories';
 import { diffTransactions, undoRequests, type FieldUndo, type UndoRequest } from '@/lib/change-diff';
 import { notify } from '@/lib/toast';
 import { useAppStore } from '@/store/use-app-store';
 
 export interface EditBody {
   ids: string[];
-  category?: CategoryType;
+  category?: CategoryName;
   userNotes?: string | null;
   tags?: string[];
   isClarificationNeeded?: boolean;

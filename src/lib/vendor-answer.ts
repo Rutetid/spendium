@@ -1,5 +1,5 @@
 import type { CategorySource, RuleDirection, RuleMode } from '@/db/schema';
-import type { CategoryType } from './categories';
+import type { CategoryName } from './categories';
 import { normalizeMatchKey } from './parse-statement';
 
 /**
@@ -22,7 +22,7 @@ export interface AnswerRow {
   id: string;
   particulars: string;
   type: 'debit' | 'credit';
-  category: CategoryType | null;
+  category: CategoryName | null;
   categorySource: CategorySource;
   isClarificationNeeded: boolean;
   settlementId: string | null;
@@ -32,7 +32,7 @@ export interface AnswerRow {
 export interface AnswerRule {
   id: string;
   vendorPattern: string;
-  category: CategoryType;
+  category: CategoryName;
   direction: RuleDirection;
   mode: RuleMode;
   alternates: readonly string[];
@@ -42,7 +42,7 @@ export interface VendorAnswer {
   /** Normalised vendor text (see normalizeMatchKey). */
   pattern: string;
   direction: RuleDirection;
-  category: CategoryType;
+  category: CategoryName;
   /** The rows the answer was given about (a Review card's rows, or the one
    * row changed in Transactions). They always change. */
   rowIds: readonly string[];
@@ -57,11 +57,11 @@ export interface VendorAnswer {
 }
 
 export type RuleOp =
-  | { kind: 'insert'; vendorPattern: string; direction: RuleDirection; category: CategoryType; mode: RuleMode }
+  | { kind: 'insert'; vendorPattern: string; direction: RuleDirection; category: CategoryName; mode: RuleMode }
   | {
       kind: 'update';
       id: string;
-      set: { category?: CategoryType; direction?: RuleDirection; mode?: RuleMode; alternates?: string[] };
+      set: { category?: CategoryName; direction?: RuleDirection; mode?: RuleMode; alternates?: string[] };
     };
 
 export interface AnswerPlan {

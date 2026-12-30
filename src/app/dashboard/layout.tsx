@@ -6,6 +6,7 @@ import { StoreHydrator } from '@/components/store-hydrator';
 import { db } from '@/db';
 import { rules, transactions } from '@/db/schema';
 import { listAccounts } from '@/lib/accounts-server';
+import { listCustomCategories } from '@/lib/custom-categories-server';
 import { auth } from '@/lib/auth';
 
 /**
@@ -24,7 +25,7 @@ export default async function DashboardLayout({
     redirect('/sign-in');
   }
 
-  const [rows, userRules, userAccounts] = await Promise.all([
+  const [rows, userRules, userAccounts, customCategories] = await Promise.all([
     db
       .select()
       .from(transactions)
@@ -32,11 +33,17 @@ export default async function DashboardLayout({
       .orderBy(desc(transactions.date)),
     db.select().from(rules).where(eq(rules.userId, session.user.id)),
     listAccounts(db, session.user.id),
+    listCustomCategories(db, session.user.id),
   ]);
 
   return (
     <>
-      <StoreHydrator transactions={rows} rules={userRules} accounts={userAccounts} />
+      <StoreHydrator
+        transactions={rows}
+        rules={userRules}
+        accounts={userAccounts}
+        customCategories={customCategories}
+      />
       <AppShell email={session.user.email}>{children}</AppShell>
     </>
   );

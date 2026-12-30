@@ -42,9 +42,9 @@ function row(overrides: Partial<Transaction> & { amount: number; type: 'debit' |
 // --- counting -------------------------------------------------------------------
 
 test('an exact settlement drops out of every total', () => {
-  const dad = row({ amount: 900, type: 'credit', category: 'Income', settlementId: 'S' });
-  const pharmacy = row({ amount: 900, type: 'debit', category: 'Medical', settlementId: 'S' });
-  const lunch = row({ amount: 200, type: 'debit', category: 'Food & Grocery' });
+  const dad = row({ amount: 900, type: 'credit', category: 'Salary', settlementId: 'S' });
+  const pharmacy = row({ amount: 900, type: 'debit', category: 'Health & Fitness', settlementId: 'S' });
+  const lunch = row({ amount: 200, type: 'debit', category: 'Food & Dining' });
   const k = computeKpis(countedRows([dad, pharmacy, lunch]));
   assert.equal(k.income, 0);
   assert.equal(k.spent, 200);
@@ -52,9 +52,9 @@ test('an exact settlement drops out of every total', () => {
 });
 
 test('one credit covering several payments, with money left over', () => {
-  const dad = row({ amount: 1000, type: 'credit', category: 'Income', settlementId: 'S' });
-  const a = row({ amount: 600, type: 'debit', category: 'Medical', settlementId: 'S' });
-  const b = row({ amount: 300, type: 'debit', category: 'Transport', settlementId: 'S' });
+  const dad = row({ amount: 1000, type: 'credit', category: 'Salary', settlementId: 'S' });
+  const a = row({ amount: 600, type: 'debit', category: 'Health & Fitness', settlementId: 'S' });
+  const b = row({ amount: 300, type: 'debit', category: 'Transport & Fuel', settlementId: 'S' });
   const counted = countedAmounts([dad, a, b]);
   assert.equal(counted.get(dad.id), 100);
   assert.equal(counted.get(a.id), 0);
@@ -66,8 +66,8 @@ test('one credit covering several payments, with money left over', () => {
 
 test('an under-covered settlement leaves the remainder as spending, spread by amount', () => {
   const dad = row({ amount: 600, type: 'credit', settlementId: 'S' });
-  const a = row({ amount: 600, type: 'debit', category: 'Medical', settlementId: 'S' });
-  const b = row({ amount: 300, type: 'debit', category: 'Transport', settlementId: 'S' });
+  const a = row({ amount: 600, type: 'debit', category: 'Health & Fitness', settlementId: 'S' });
+  const b = row({ amount: 300, type: 'debit', category: 'Transport & Fuel', settlementId: 'S' });
   const counted = countedAmounts([dad, a, b]);
   assert.equal(counted.get(dad.id), 0);
   assert.equal(counted.get(a.id), 200);
@@ -76,7 +76,7 @@ test('an under-covered settlement leaves the remainder as spending, spread by am
 });
 
 test('a settlement across a month boundary nets out in both months', () => {
-  const a = row({ amount: 500, type: 'debit', category: 'Medical', date: '2026-10-29', settlementId: 'S' });
+  const a = row({ amount: 500, type: 'debit', category: 'Health & Fitness', date: '2026-10-29', settlementId: 'S' });
   const dad = row({ amount: 500, type: 'credit', date: '2026-11-02', settlementId: 'S' });
   const counted = countedRows([a, dad]);
   assert.equal(counted.filter((r) => r.date.startsWith('2026-10')).length, 0);
@@ -84,14 +84,14 @@ test('a settlement across a month boundary nets out in both months', () => {
 });
 
 test('a one-sided group (a row was taken out) counts as if unsettled', () => {
-  const a = row({ amount: 500, type: 'debit', category: 'Medical', settlementId: 'S' });
+  const a = row({ amount: 500, type: 'debit', category: 'Health & Fitness', settlementId: 'S' });
   assert.equal(computeKpis(countedRows([a])).spent, 500);
 });
 
 test('no settlements: totals are unchanged', () => {
   const rows = [
-    row({ amount: 50000, type: 'credit', category: 'Income' }),
-    row({ amount: 1200, type: 'debit', category: 'Food & Grocery' }),
+    row({ amount: 50000, type: 'credit', category: 'Salary' }),
+    row({ amount: 1200, type: 'debit', category: 'Food & Dining' }),
   ];
   assert.deepEqual(computeKpis(countedRows(rows)), computeKpis(rows));
 });
@@ -171,7 +171,7 @@ function parsed(particulars: string, type: 'debit' | 'credit', amount = 500): Pa
 const rule = (o: Partial<MatchRule>): MatchRule => ({
   id: Math.random().toString(36),
   vendorPattern: 'ravikumar',
-  category: 'Income',
+  category: 'Salary',
   confidence: 1,
   alternates: [],
   ...o,
@@ -183,21 +183,21 @@ test('a money-in rule leaves money out alone; ask rules suggest but flag', () =>
     [parsed('UPI/RAVI KUMAR/SBIN/1', 'credit'), parsed('UPI/RAVI KUMAR/SBIN/2', 'debit')],
     rules,
   );
-  assert.equal(incoming?.category, 'Income');
+  assert.equal(incoming?.category, 'Salary');
   assert.equal(incoming?.isClarificationNeeded, true);
   assert.equal(outgoing?.category, null);
 });
 
 test('one pattern may hold a rule per direction', () => {
   const rules = [
-    rule({ direction: 'credit', category: 'Income' }),
+    rule({ direction: 'credit', category: 'Salary' }),
     rule({ direction: 'debit', category: 'Peer Transfers' }),
   ];
   const [incoming, outgoing] = matchRules(
     [parsed('UPI/RAVI KUMAR/SBIN/1', 'credit'), parsed('UPI/RAVI KUMAR/SBIN/2', 'debit')],
     rules,
   );
-  assert.equal(incoming?.category, 'Income');
+  assert.equal(incoming?.category, 'Salary');
   assert.equal(incoming?.isClarificationNeeded, false);
   assert.equal(outgoing?.category, 'Peer Transfers');
 });
@@ -216,12 +216,12 @@ test('only unmarked small UPI payments become Daily Expenses; anything the AI pl
   const unsure = parsed('UPI/RAMESH/UNBA/1', 'debit', 60);
   const big = parsed('UPI/SOMEONE/UNBA/1', 'debit', 400);
   const neft = parsed('NEFT/SOMEONE/1', 'debit', 50);
-  const before = [m(auto, null), m(ruled, 'Food & Grocery'), m(swiggy, null), m(unsure, null), m(big, null), m(neft, null)];
+  const before = [m(auto, null), m(ruled, 'Food & Dining'), m(swiggy, null), m(unsure, null), m(big, null), m(neft, null)];
   const after = [
     m(auto, 'Unknown', true),
-    m(ruled, 'Food & Grocery'),
-    m(swiggy, 'Food & Grocery'),
-    m(unsure, 'Food & Grocery', true),
+    m(ruled, 'Food & Dining'),
+    m(swiggy, 'Food & Dining'),
+    m(unsure, 'Food & Dining', true),
     m(big, 'Unknown', true),
     m(neft, 'Other'),
   ];
@@ -229,9 +229,9 @@ test('only unmarked small UPI payments become Daily Expenses; anything the AI pl
     fillDailyExpenses(before, after).map((t) => [t.category, t.isClarificationNeeded]),
     [
       ['Daily Expenses', false],
-      ['Food & Grocery', false],
-      ['Food & Grocery', false],
-      ['Food & Grocery', true],
+      ['Food & Dining', false],
+      ['Food & Dining', false],
+      ['Food & Dining', true],
       ['Unknown', true],
       ['Other', false],
     ],
@@ -243,7 +243,7 @@ test('only unmarked small UPI payments become Daily Expenses; anything the AI pl
 test('selectForBulk: amount, direction, weekdays, and only undecided rows by default', () => {
   const mon = row({ amount: 25, type: 'debit', date: '2026-11-09', category: 'Daily Expenses' });
   const sat = row({ amount: 25, type: 'debit', date: '2026-11-14', category: null });
-  const food = row({ amount: 30, type: 'debit', date: '2026-11-10', category: 'Food & Grocery' });
+  const food = row({ amount: 30, type: 'debit', date: '2026-11-10', category: 'Food & Dining' });
   const big = row({ amount: 300, type: 'debit', date: '2026-11-10', category: 'Unknown' });
   const credit = row({ amount: 20, type: 'credit', date: '2026-11-10', category: 'Other' });
   const picked = selectForBulk([mon, sat, food, big, credit], {
@@ -252,14 +252,14 @@ test('selectForBulk: amount, direction, weekdays, and only undecided rows by def
     weekdays: [1, 2, 3, 4, 5],
   });
   assert.deepEqual(picked.map((r) => r.id), [mon.id]);
-  const withFood = selectForBulk([food], { maxAmount: 40, currentCategories: ['Food & Grocery'] });
+  const withFood = selectForBulk([food], { maxAmount: 40, currentCategories: ['Food & Dining'] });
   assert.equal(withFood.length, 1);
 });
 
 // --- owed back ("Unsettled") ------------------------------------------------
 
 test('owed: only your share counts; once repaid, the same share still counts', () => {
-  const cafe = row({ amount: 1000, type: 'debit', category: 'Food & Grocery', owedAmount: 500 });
+  const cafe = row({ amount: 1000, type: 'debit', category: 'Food & Dining', owedAmount: 500 });
   assert.equal(countedAmounts([cafe]).get(cafe.id), 500);
   assert.deepEqual([...outstandingOwed([cafe])], [[cafe.id, 500]]);
 

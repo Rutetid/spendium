@@ -29,29 +29,29 @@ type Phase = 'idle' | 'typing' | 'thinking' | 'reply' | 'applied';
 
 const QUESTION = 'Groww is investing, not spending.';
 const ANSWER =
-  'Moved 2 Groww payments (₹6,000) to Trading & Investments and saved a rule. Next statement, they sort themselves.';
+  'Moved 2 Groww payments (₹6,000) to Investments and saved a rule. Next statement, they sort themselves.';
 
 const ANSWER_WORDS = ANSWER.split(' ');
 
-const INVEST = { name: 'Trading & Investments', color: '#6b7fd7' };
+const INVEST = { name: 'Investments', color: '#6b7fd7' };
 const UNKNOWN = { name: 'Unknown', color: '#78716c' };
 
 const BARS_BEFORE = [
-  { name: 'Food & Grocery', color: '#e0925a', amount: 12480 },
-  { name: 'Travel & Trips', color: '#4fa3a5', amount: 8950 },
+  { name: 'Food & Dining', color: '#e0925a', amount: 12480 },
+  { name: 'Travel', color: '#5cb3c9', amount: 8950 },
   { name: 'Unknown', color: '#78716c', amount: 8500 },
   { name: 'Shopping', color: '#cc78a6', amount: 6200 },
-  { name: 'Subscriptions', color: '#a0a35a', amount: 3130 },
-  { name: 'Transport', color: '#4fa3a5', amount: 2600 },
+  { name: 'Bills & Utilities', color: '#a0a35a', amount: 3130 },
+  { name: 'Transport & Fuel', color: '#4fa3a5', amount: 2600 },
 ];
 const BARS_AFTER = BARS_BEFORE.map((b) =>
   b.name === 'Unknown' ? { ...b, amount: 2500 } : b,
 );
 
 const ROWS = [
-  { id: 'a', day: '6 Nov', vendor: 'Swiggy', raw: 'UPIAR/530912844017/DR/SWIGGY/AXIS/swiggy@axb', amount: 412, cat: { name: 'Food & Grocery', color: '#e0925a' } },
+  { id: 'a', day: '6 Nov', vendor: 'Swiggy', raw: 'UPIAR/530912844017/DR/SWIGGY/AXIS/swiggy@axb', amount: 412, cat: { name: 'Food & Dining', color: '#e0925a' } },
   { id: 'b', day: '5 Nov', vendor: 'Groww', raw: 'UPIAR/531845207731/DR/GROWW INVEST/YESB/groww.brk@yb', amount: 3000, flagged: true },
-  { id: 'c', day: '4 Nov', vendor: 'Modi fuel', raw: 'UPIAR/530277610492/DR/Modifue/SBIN/ 98xxxx41@ybl', amount: 600, cat: { name: 'Transport', color: '#4fa3a5' } },
+  { id: 'c', day: '4 Nov', vendor: 'Modi fuel', raw: 'UPIAR/530277610492/DR/Modifue/SBIN/ 98xxxx41@ybl', amount: 600, cat: { name: 'Transport & Fuel', color: '#4fa3a5' } },
   { id: 'd', day: '2 Nov', vendor: 'Groww', raw: 'UPIAR/529901173386/DR/GROWW INVEST/YESB/groww.brk@yb', amount: 3000, flagged: true },
 ];
 
@@ -336,7 +336,7 @@ export function HeroDemo() {
                         <span className="truncate">
                           <span className="font-mono text-[11px]">GROWW</span>
                           <CornerDownRight className="mx-1 inline size-3 text-subtle" />
-                          Trading &amp; Investments
+                          Investments
                         </span>
                       </motion.div>
                     )}

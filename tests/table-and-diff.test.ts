@@ -31,10 +31,10 @@ function txn(o: Partial<Transaction> & { amount: number }): Transaction {
 }
 
 const rows = [
-  txn({ id: 'a', amount: 40, particulars: 'UPIAR/1/DR/BITCANT/HDFC/x', category: 'Food & Grocery', tags: ['college'] }),
-  txn({ id: 'b', amount: 500, particulars: 'UPIAR/2/DR/GROWW IN/HDFC/x', category: 'Trading & Investments', date: '2026-09-12' }),
+  txn({ id: 'a', amount: 40, particulars: 'UPIAR/1/DR/BITCANT/HDFC/x', category: 'Food & Dining', tags: ['college'] }),
+  txn({ id: 'b', amount: 500, particulars: 'UPIAR/2/DR/GROWW IN/HDFC/x', category: 'Investments', date: '2026-09-12' }),
   txn({ id: 'c', amount: 900, type: 'credit', particulars: 'UPIAB/3/CR/JAYSHREE/UBIN/x', category: 'Unknown', isClarificationNeeded: true, date: '2026-09-02' }),
-  txn({ id: 'd', amount: 120, particulars: 'UPIAR/4/DR/Modifue/YESB/x', category: 'Transport', isClarificationNeeded: true, userNotes: 'petrol for trip', tags: ['trip', 'college'] }),
+  txn({ id: 'd', amount: 120, particulars: 'UPIAR/4/DR/Modifue/YESB/x', category: 'Transport & Fuel', isClarificationNeeded: true, userNotes: 'petrol for trip', tags: ['trip', 'college'] }),
 ];
 
 test('filterTableRows: search spans vendor, raw text, category, notes and tags; all terms must match', () => {
@@ -44,7 +44,7 @@ test('filterTableRows: search spans vendor, raw text, category, notes and tags; 
   assert.deepEqual(ids({ query: 'petrol trip' }), ['d']);
   assert.deepEqual(ids({ query: 'food' }), ['a']);
   assert.deepEqual(ids({ type: 'credit' }), ['c']);
-  assert.deepEqual(ids({ categories: ['Transport', 'Food & Grocery'] }), ['a', 'd']);
+  assert.deepEqual(ids({ categories: ['Transport & Fuel', 'Food & Dining'] }), ['a', 'd']);
   assert.deepEqual(ids({ tags: ['college'] }), ['a', 'd']);
   assert.deepEqual(ids({ status: 'needs-review' }), ['c']);
   assert.deepEqual(ids({ status: 'suggested' }), ['d']);
@@ -65,7 +65,7 @@ test('sortTableRows and activeFilterCount and collectTags', () => {
 test('diffTransactions + summarizeChanges + undoRequests round-trip a bulk recategorisation', () => {
   const after = rows.map((r) =>
     r.id === 'c' || r.id === 'd'
-      ? { ...r, category: 'Food & Grocery' as const, isClarificationNeeded: false }
+      ? { ...r, category: 'Food & Dining' as const, isClarificationNeeded: false }
       : r.id === 'a'
         ? { ...r, userNotes: 'canteen' }
         : r,
@@ -73,7 +73,7 @@ test('diffTransactions + summarizeChanges + undoRequests round-trip a bulk recat
   const changes = diffTransactions(rows, after);
   assert.deepEqual(changes.map((c) => c.id), ['a', 'c', 'd']);
   const summary = summarizeChanges(changes);
-  assert.deepEqual(summary.movedTo, [{ category: 'Food & Grocery', count: 2 }]);
+  assert.deepEqual(summary.movedTo, [{ category: 'Food & Dining', count: 2 }]);
   assert.equal(summary.annotated, 1);
   const undo = undoRequests(changes);
   assert.equal(undo.length, 3);

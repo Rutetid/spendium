@@ -57,6 +57,13 @@
       "when": 1798638476348,
       "tag": "0007_owed_amount",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798658510729,
+      "tag": "0008_custom_categories",
+      "breakpoints": true
     }
   ]
 }

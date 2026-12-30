@@ -10,7 +10,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { and, isNotNull } from 'drizzle-orm';
-import type { CategoryType } from '../../lib/categories';
+import type { CategoryName, CategoryType } from '../../lib/categories';
 import { user } from './auth';
 
 export type TransactionType = 'debit' | 'credit';
@@ -116,7 +116,7 @@ export const transactions = pgTable(
     particulars: text('particulars').notNull(),
     amount: doublePrecision('amount').notNull(),
     type: text('type').$type<TransactionType>().notNull(),
-    category: text('category').$type<CategoryType | null>(),
+    category: text('category').$type<CategoryName | null>(),
     categorySource: text('category_source').$type<CategorySource>().notNull().default('auto'),
     tags: text('tags').array().notNull().default([]),
     isClarificationNeeded: boolean('is_clarification_needed')
@@ -152,7 +152,7 @@ export const rules = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     vendorPattern: text('vendor_pattern').notNull(),
-    category: text('category').$type<CategoryType>().notNull(),
+    category: text('category').$type<CategoryName>().notNull(),
     tags: text('tags').array().notNull().default([]),
     confidence: doublePrecision('confidence').notNull().default(1),
     alternates: text('alternates').array().notNull().default([]),
@@ -165,6 +165,26 @@ export const rules = pgTable(
       .defaultNow(),
   },
   (table) => [index('rules_user_id_idx').on(table.userId)],
+);
+
+/**
+ * A category the user made. Rows and rules store it by name, like built-in
+ * categories; it counts like `base` (see lib/categories CustomCategory).
+ */
+export const customCategories = pgTable(
+  'custom_categories',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    base: text('base').$type<CategoryType>().notNull(),
+    color: text('color').notNull(),
+    description: text('description'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('custom_categories_user_name_idx').on(table.userId, table.name)],
 );
 
 export const accountsRelations = relations(accounts, ({ one, many }) => ({
@@ -194,3 +214,4 @@ export type NewTransaction = typeof transactions.$inferInsert;
 export type Rule = typeof rules.$inferSelect;
 export type Settlement = typeof settlements.$inferSelect;
 export type NewRule = typeof rules.$inferInsert;
+export type CustomCategoryRow = typeof customCategories.$inferSelect;

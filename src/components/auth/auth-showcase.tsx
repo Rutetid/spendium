@@ -69,7 +69,7 @@ export function AuthShowcase() {
             <div key={i} className={cn(GRID, 'h-11 border-b border-border bg-accent-soft px-5 text-[13px]')}>
               <span className="text-muted-foreground tabular-nums">{row.day}</span>
               <span>Brewhouse Cafe</span>
-              <CategoryLabel category="Food & Grocery" />
+              <CategoryLabel category="Food & Dining" />
               <Money amount={row.amount} className="text-right" />
               <span />
             </div>
@@ -95,7 +95,7 @@ export function AuthShowcase() {
           <span className="grid size-5 shrink-0 place-items-center rounded-full bg-series/20 text-series">
             <Check className="size-3" strokeWidth={3} />
           </span>
-          Saved as <CategoryLabel category="Food & Grocery" />
+          Saved as <CategoryLabel category="Food & Dining" />
         </p>
         <p className="mt-2 text-[12px] text-muted-foreground">Future statements will sort it the same way.</p>
       </div>

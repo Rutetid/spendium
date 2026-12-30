@@ -10,13 +10,14 @@ import { useOpenInLedger } from '@/components/overview/panel';
 import { buttonVariants } from '@/components/ui/button';
 import type { Rule } from '@/db/schema';
 import { useDeleteRule, useRuleBehaviour, useUpdateRule } from '@/hooks/use-rules';
-import type { CategoryType } from '@/lib/categories';
+import type { CategoryName } from '@/lib/categories';
 import { matchedRulesFor } from '@/lib/dashboard';
 import { formatDay, localIsoDate } from '@/lib/format';
 import { EASE } from '@/lib/motion';
 import { notify } from '@/lib/toast';
 import { useAppStore } from '@/store/use-app-store';
 import { Skeleton } from './screen-states';
+import { YourCategories } from './your-categories';
 
 /**
  * What Spendium has learned. Each rule is "bank text containing X is
@@ -53,18 +54,22 @@ export function RulesScreen() {
 
   if (rules.length === 0) {
     return (
-      <section className="mx-auto max-w-lg pt-10 text-center">
-        <h2 className="page-title text-[24px]">Nothing learned yet</h2>
-        <p className="mt-2 text-[14px] text-muted-foreground">
-          Answer a vendor in Review, or tell the copilot something like &ldquo;Zomato is always Food &amp;
-          Grocery&rdquo;. Each answer is saved here and applied to every statement after.
-        </p>
-      </section>
+      <div className="mx-auto max-w-3xl">
+        <YourCategories />
+        <section className="mx-auto max-w-lg pt-6 text-center">
+          <h2 className="page-title text-[24px]">Nothing learned yet</h2>
+          <p className="mt-2 text-[14px] text-muted-foreground">
+            Answer a vendor in Review, or tell the copilot something like &ldquo;Zomato is always Food &amp;
+            Dining&rdquo;. Each answer is saved here and applied to every statement after.
+          </p>
+        </section>
+      </div>
     );
   }
 
   return (
     <div className="mx-auto max-w-3xl">
+      <YourCategories />
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <p className="text-[14px]">
           <span className="tabular-nums">{rules.length}</span> {rules.length === 1 ? 'rule' : 'rules'}.{' '}
@@ -141,9 +146,9 @@ function RuleRow({ rule, matchIds }: { rule: Rule; matchIds: string[] }) {
   const remove = useDeleteRule();
   const open = useOpenInLedger();
   const disputed = isDisputed(rule);
-  const candidates = [...new Set([rule.category, ...(rule.alternates as CategoryType[])])];
+  const candidates = [...new Set([rule.category, ...(rule.alternates as CategoryName[])])];
 
-  const setCategory = (category: CategoryType) => {
+  const setCategory = (category: CategoryName) => {
     if (category === 'Unknown' || (category === rule.category && !disputed)) return;
     update.mutate(
       { id: rule.id, category },

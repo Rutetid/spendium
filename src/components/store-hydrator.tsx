@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import type { Rule, Transaction } from '@/db/schema';
 import type { AccountSummary } from '@/lib/accounts';
+import type { CustomCategory } from '@/lib/categories';
 import { dateFilteredRows } from '@/lib/dashboard';
 import { useAppStore } from '@/store/use-app-store';
 import { effectiveDateRange, useDashboardStore } from '@/store/use-dashboard-store';
@@ -17,15 +18,17 @@ export function StoreHydrator({
   transactions,
   rules,
   accounts,
+  customCategories,
 }: {
   transactions: Transaction[];
   rules: Rule[];
   accounts: AccountSummary[];
+  customCategories: CustomCategory[];
 }) {
   const hydrate = useAppStore((state) => state.hydrate);
   useEffect(() => {
-    hydrate(transactions, rules, accounts);
-  }, [transactions, rules, accounts, hydrate]);
+    hydrate(transactions, rules, accounts, customCategories);
+  }, [transactions, rules, accounts, customCategories, hydrate]);
 
   // The picked month / range is remembered in the browser, across sign-ins
   // and uploads. One that matches none of the rows (another account's month,

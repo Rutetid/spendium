@@ -220,7 +220,7 @@ function HowItWorks() {
                 <BookMarked className="size-3.5 text-primary" />
                 <span className="font-mono text-[11.5px]">MODIFUE</span>
                 <CornerDownRight className="size-3 text-subtle" />
-                Transport
+                Transport &amp; Fuel
               </div>
             </div>
           </Step>
@@ -266,8 +266,8 @@ function Tier({ dot, label, note }: { dot: string; label: string; note: string }
 /* ── Review by vendor ─────────────────────────────────────────────────── */
 
 const VENDORS = [
-  { name: 'Groww', count: 6, total: '₹18,000', guess: 'Trading & Investments', color: '#6b7fd7', suggested: true },
-  { name: 'Modi fuel', count: 5, total: '₹3,000', guess: 'Transport', color: '#4fa3a5', suggested: true },
+  { name: 'Groww', count: 6, total: '₹18,000', guess: 'Investments', color: '#6b7fd7', suggested: true },
+  { name: 'Modi fuel', count: 5, total: '₹3,000', guess: 'Transport & Fuel', color: '#4fa3a5', suggested: true },
   { name: 'Kanishka', count: 4, total: '₹2,350', guess: null, color: '#78716c' },
   { name: 'Ravi Tiffin', count: 11, total: '₹1,540', guess: null, color: '#78716c' },
 ];

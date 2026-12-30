@@ -9,9 +9,9 @@ import { useDateFilteredRows } from '@/store/use-dashboard-store';
 import { Panel, PanelEmpty } from './panel';
 
 const NATURES: { key: SpendNature; label: string; hint: string; swatch: string }[] = [
-  { key: 'essential', label: 'Essential', hint: 'Bills, health, transport, fees', swatch: 'bg-nature-essential' },
-  { key: 'flexible', label: 'Flexible', hint: 'Food, clothes', swatch: 'bg-nature-flexible' },
-  { key: 'discretionary', label: 'Discretionary', hint: 'Shopping, trips, other', swatch: 'bg-nature-discretionary' },
+  { key: 'essential', label: 'Essential', hint: 'Rent, bills, groceries, commute, EMIs', swatch: 'bg-nature-essential' },
+  { key: 'flexible', label: 'Flexible', hint: 'Eating out, daily spends, care', swatch: 'bg-nature-flexible' },
+  { key: 'discretionary', label: 'Discretionary', hint: 'Shopping, fun, travel', swatch: 'bg-nature-discretionary' },
   { key: 'unsorted', label: 'Unsorted', hint: 'Not categorised yet', swatch: 'hatch' },
 ];
 

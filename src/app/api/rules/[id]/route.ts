@@ -2,6 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
 import { rules, transactions } from '@/db/schema';
 import { auth } from '@/lib/auth';
+import { allowedCategoryNames } from '@/lib/custom-categories-server';
 import { parseRuleUpdate, rowsMatchingPattern } from '@/lib/rule-request';
 import { isFixedRow } from '@/lib/vendor-answer';
 
@@ -27,11 +28,11 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/rules/[id]'>) 
   } catch {
     return Response.json({ error: 'Invalid JSON body.' }, { status: 400 });
   }
-  const parsed = parseRuleUpdate(body);
+  const userId = session.user.id;
+  const parsed = parseRuleUpdate(body, await allowedCategoryNames(db, userId));
   if (!parsed.ok) {
     return Response.json({ error: parsed.error }, { status: 400 });
   }
-  const userId = session.user.id;
 
   const result = await db.transaction(async (tx) => {
     const [rule] = await tx

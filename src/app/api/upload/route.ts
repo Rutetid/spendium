@@ -1,4 +1,5 @@
 import { db } from '@/db';
+import { listCustomCategories } from '@/lib/custom-categories-server';
 import { rules, statements, transactions, type Transaction } from '@/db/schema';
 import { accountLabel, resolveAccount, type AccountChoice, type AccountSummary } from '@/lib/accounts';
 import { createAccount, learnAccount, listAccounts } from '@/lib/accounts-server';
@@ -312,7 +313,7 @@ async function ingest({ bytes, userId, emit, password, fileName, choice }: Inges
   });
   let categorized;
   try {
-    categorized = await categorizeTransactions(matched);
+    categorized = await categorizeTransactions(matched, await listCustomCategories(db, userId));
   } catch (error) {
     console.error('[ingest] LLM categorization failed:', error);
     throw new UploadFailure('Automatic categorization failed. Please try again.', 502);

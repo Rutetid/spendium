@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { cn } from 'cn';
 import { CategoryTile } from '@/components/category-label';
-import { CATEGORY_COLORS, type CategoryType } from '@/lib/categories';
+import { categoryColor, type CategoryName } from '@/lib/categories';
 import { computeCategoryBreakdown } from '@/lib/dashboard';
 import { formatInrWhole, formatNumber } from '@/lib/format';
 import { useBaselineRows, useDateFilteredRows } from '@/store/use-dashboard-store';
@@ -30,15 +30,15 @@ export function CategoryRanking({ className }: { className?: string }) {
     [rows, baseline],
   );
   const [expanded, setExpanded] = useState(false);
-  const [hover, setHover] = useState<CategoryType | typeof REST | null>(null);
+  const [hover, setHover] = useState<CategoryName | typeof REST | null>(null);
   // `selected` outlives `open` so the sheet keeps its content while it slides out.
-  const [selected, setSelected] = useState<CategoryType | null>(null);
+  const [selected, setSelected] = useState<CategoryName | null>(null);
   const [open, setOpen] = useState(false);
 
   const head = slices.slice(0, VISIBLE);
   const tail = slices.slice(VISIBLE);
   const restTotal = tail.reduce((sum, s) => sum + s.total, 0);
-  const choose = (category: CategoryType) => {
+  const choose = (category: CategoryName) => {
     setSelected(category);
     setOpen(true);
   };
@@ -69,7 +69,7 @@ export function CategoryRanking({ className }: { className?: string }) {
                   flexGrow: slice.total,
                   flexBasis: 0,
                   minWidth: 3,
-                  background: CATEGORY_COLORS[slice.category],
+                  background: categoryColor(slice.category),
                   opacity: hover === null || hover === slice.category ? 1 : 0.35,
                 }}
               />

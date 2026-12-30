@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Transaction } from '../src/db/schema';
 import type { RuleRecord } from '../src/lib/agent-plan';
-import { CATEGORIES, type CategoryType } from '../src/lib/categories';
+import { CATEGORIES, type CategoryName } from '../src/lib/categories';
 import {
   bucketOf,
   CATEGORY_NATURE,
@@ -55,16 +55,16 @@ function rule(overrides: Partial<RuleRecord> & { vendorPattern: string }): RuleR
 }
 
 test('bucketOf: every row lands in exactly one bucket', () => {
-  const b = (type: 'debit' | 'credit', category: CategoryType | null) =>
+  const b = (type: 'debit' | 'credit', category: CategoryName | null) =>
     bucketOf({ type, category });
-  assert.equal(b('credit', 'Income'), 'income');
-  assert.equal(b('debit', 'Food & Grocery'), 'spent');
+  assert.equal(b('credit', 'Salary'), 'income');
+  assert.equal(b('debit', 'Food & Dining'), 'spent');
   assert.equal(b('debit', 'Unknown'), 'spent'); // spend until proven otherwise
   assert.equal(b('debit', null), 'spent');
   assert.equal(b('credit', 'Refund'), 'refund');
-  assert.equal(b('credit', 'Food & Grocery'), 'refund'); // cashback/reversal
-  assert.equal(b('debit', 'Trading & Investments'), 'invested');
-  assert.equal(b('credit', 'Trading & Investments'), 'invested');
+  assert.equal(b('credit', 'Food & Dining'), 'refund'); // cashback/reversal
+  assert.equal(b('debit', 'Investments'), 'invested');
+  assert.equal(b('credit', 'Investments'), 'invested');
   assert.equal(b('debit', 'Peer Transfers'), 'neutral');
   assert.equal(b('credit', 'Peer Transfers'), 'neutral');
   assert.equal(b('credit', 'Unknown'), 'unclassified'); // never income
@@ -74,12 +74,12 @@ test('bucketOf: every row lands in exactly one bucket', () => {
 
 test('computeKpis: four buckets, refunds net against spend, withdrawals against deposits', () => {
   const k = computeKpis([
-    txn({ amount: 5000, type: 'credit', category: 'Income' }),
-    txn({ amount: 300, type: 'debit', category: 'Food & Grocery' }),
+    txn({ amount: 5000, type: 'credit', category: 'Salary' }),
+    txn({ amount: 300, type: 'debit', category: 'Food & Dining' }),
     txn({ amount: 200, type: 'debit', category: 'Unknown' }),
     txn({ amount: 50, type: 'credit', category: 'Refund' }),
-    txn({ amount: 1000, type: 'debit', category: 'Trading & Investments' }),
-    txn({ amount: 400, type: 'credit', category: 'Trading & Investments' }),
+    txn({ amount: 1000, type: 'debit', category: 'Investments' }),
+    txn({ amount: 400, type: 'credit', category: 'Investments' }),
     txn({ amount: 700, type: 'debit', category: 'Peer Transfers' }),
     txn({ amount: 90, type: 'credit', category: 'Unknown' }),
   ]);
@@ -99,8 +99,8 @@ test('computeKpis: four buckets, refunds net against spend, withdrawals against 
 
 test('computeKpis: net withdrawals make invested negative and raise left over', () => {
   const k = computeKpis([
-    txn({ amount: 100, type: 'debit', category: 'Trading & Investments' }),
-    txn({ amount: 250, type: 'credit', category: 'Trading & Investments' }),
+    txn({ amount: 100, type: 'debit', category: 'Investments' }),
+    txn({ amount: 250, type: 'credit', category: 'Investments' }),
   ]);
   assert.equal(k.invested, -150);
   assert.equal(k.leftOver, 150);
@@ -148,17 +148,17 @@ test('previousRange and percentChange', () => {
 
 test('computeCategoryBreakdown: spent bucket only, sorted desc, nulls as Unknown; excludes Peer Transfers/Trading', () => {
   const rows = [
-    txn({ amount: 10, type: 'debit', category: 'Food & Grocery' }),
-    txn({ amount: 5, type: 'debit', category: 'Food & Grocery' }),
+    txn({ amount: 10, type: 'debit', category: 'Food & Dining' }),
+    txn({ amount: 5, type: 'debit', category: 'Food & Dining' }),
     txn({ amount: 20, type: 'debit', category: 'Peer Transfers' }),
     txn({ amount: 999, type: 'credit', category: 'Peer Transfers' }), // ignored
     txn({ amount: 7, type: 'debit', category: null }), // counted as Unknown
-    txn({ amount: 100, type: 'debit', category: 'Trading & Investments' }), // excluded from spend breakdown
+    txn({ amount: 100, type: 'debit', category: 'Investments' }), // excluded from spend breakdown
   ];
   const slices = computeCategoryBreakdown(rows);
   assert.deepEqual(
     slices.map((s) => [s.category, s.total, s.count]),
-    [['Food & Grocery', 15, 2], ['Unknown', 7, 1]],
+    [['Food & Dining', 15, 2], ['Unknown', 7, 1]],
   );
   assert.deepEqual(
     slices.map((s) => Math.round(s.share * 100)),
@@ -188,7 +188,7 @@ test('flagSource: matching a consistent rule → low-confidence (rule not the ca
     particulars: 'UPIAR/1/DR/BITCANT/HDFC',
   });
   assert.equal(
-    flagSource(row, [rule({ vendorPattern: 'bitcant', category: 'Food & Grocery' })]),
+    flagSource(row, [rule({ vendorPattern: 'bitcant', category: 'Food & Dining' })]),
     'low-confidence',
   );
 });
@@ -204,8 +204,8 @@ test('flagSource: rule with conflicting alternates → rule-conflict (Kanishka c
     flagSource(row, [
       rule({
         vendorPattern: 'kanishka',
-        category: 'Trading & Investments',
-        alternates: ['Subscriptions & Utilities'],
+        category: 'Investments',
+        alternates: ['Bills & Utilities'],
       }),
     ]),
     'rule-conflict',
@@ -223,8 +223,8 @@ test('flagSource: alternates equal to own category are consistent → low-confid
     flagSource(row, [
       rule({
         vendorPattern: 'kanishka',
-        category: 'Trading & Investments',
-        alternates: ['Trading & Investments'],
+        category: 'Investments',
+        alternates: ['Investments'],
       }),
     ]),
     'low-confidence',
@@ -240,7 +240,7 @@ test('flagSource: multi-rule collision → rule-conflict; empty patterns never m
   });
   assert.equal(
     flagSource(row, [
-      rule({ vendorPattern: 'seafood', category: 'Food & Grocery' }),
+      rule({ vendorPattern: 'seafood', category: 'Food & Dining' }),
       rule({ vendorPattern: 'food', category: 'Peer Transfers' }),
       rule({ vendorPattern: '', category: 'Other' }), // skipped
     ]),
@@ -252,8 +252,8 @@ test('flagCounts: splits flagged rows by source', () => {
   const rules = [
     rule({
       vendorPattern: 'kanishka',
-      category: 'Trading & Investments',
-      alternates: ['Subscriptions & Utilities'],
+      category: 'Investments',
+      alternates: ['Bills & Utilities'],
     }),
   ];
   const rows = [
@@ -283,8 +283,8 @@ test('deriveDashboardRows: review view + source filter + category drill-down', (
   const rules = [
     rule({
       vendorPattern: 'kanishka',
-      category: 'Trading & Investments',
-      alternates: ['Subscriptions & Utilities'],
+      category: 'Investments',
+      alternates: ['Bills & Utilities'],
     }),
   ];
   const conflict = txn({
@@ -292,7 +292,7 @@ test('deriveDashboardRows: review view + source filter + category drill-down', (
     type: 'debit',
     isClarificationNeeded: true,
     particulars: 'DR/Kanishka',
-    category: 'Trading & Investments',
+    category: 'Investments',
     date: '2026-09-01',
   });
   const lowConf = txn({
@@ -308,7 +308,7 @@ test('deriveDashboardRows: review view + source filter + category drill-down', (
     type: 'debit',
     isClarificationNeeded: false,
     particulars: 'DR/Fine',
-    category: 'Food & Grocery',
+    category: 'Food & Dining',
     date: '2026-09-03',
   });
   const all = [conflict, lowConf, clean];
@@ -340,7 +340,7 @@ test('deriveDashboardRows: review view + source filter + category drill-down', (
     transactions: all,
     rules,
     view: 'all',
-    categoryFilter: 'Food & Grocery',
+    categoryFilter: 'Food & Dining',
   });
   assert.deepEqual(food.map((r) => r.id), [clean.id]);
 
@@ -378,15 +378,15 @@ test('deriveDashboardRows: sort by amount honours dir, stable tie-break', () => 
 
 test('CATEGORIES stays the palette contract: every category has a color', async () => {
   const { CATEGORY_COLORS } = await import('../src/lib/chart-colors');
-  for (const category of CATEGORIES as CategoryType[]) {
+  for (const category of CATEGORIES) {
     assert.match(CATEGORY_COLORS[category], /^#[0-9a-f]{6}$/, category);
   }
 });
 
 test('ruleMatchCounts counts rows per rule by normalized substring, zero for unmatched rules', () => {
   const rules = [
-    rule({ id: 'r-zomato', vendorPattern: 'zomato', category: 'Food & Grocery' }),
-    rule({ id: 'r-groww', vendorPattern: 'groww', category: 'Trading & Investments' }),
+    rule({ id: 'r-zomato', vendorPattern: 'zomato', category: 'Food & Dining' }),
+    rule({ id: 'r-groww', vendorPattern: 'groww', category: 'Investments' }),
     rule({ id: 'r-none', vendorPattern: 'nothingmatches', category: 'Other' }),
   ];
   const rows = [
@@ -403,12 +403,12 @@ test('ruleMatchCounts counts rows per rule by normalized substring, zero for unm
 
 test('reviewState: applied / suggested / unknown / conflict, and the badge counts unknown + conflict only', () => {
   const rules = [
-    rule({ id: 'r-kan', vendorPattern: 'kanishka', category: 'Trading & Investments', alternates: ['Subscriptions & Utilities'] }),
+    rule({ id: 'r-kan', vendorPattern: 'kanishka', category: 'Investments', alternates: ['Bills & Utilities'] }),
   ];
-  const applied = txn({ amount: 10, type: 'debit', category: 'Food & Grocery' });
-  const suggested = txn({ amount: 10, type: 'debit', category: 'Transport', isClarificationNeeded: true });
+  const applied = txn({ amount: 10, type: 'debit', category: 'Food & Dining' });
+  const suggested = txn({ amount: 10, type: 'debit', category: 'Transport & Fuel', isClarificationNeeded: true });
   const unknown = txn({ amount: 10, type: 'debit', category: 'Unknown', isClarificationNeeded: true });
-  const conflict = txn({ amount: 10, type: 'debit', category: 'Trading & Investments', isClarificationNeeded: true, particulars: 'UPIAR/1/DR/Kanishka/SBIN/x' });
+  const conflict = txn({ amount: 10, type: 'debit', category: 'Investments', isClarificationNeeded: true, particulars: 'UPIAR/1/DR/Kanishka/SBIN/x' });
   assert.equal(reviewState(applied, rules), 'applied');
   assert.equal(reviewState(suggested, rules), 'suggested');
   assert.equal(reviewState(unknown, rules), 'unknown');
@@ -423,11 +423,11 @@ test('reviewState: applied / suggested / unknown / conflict, and the badge count
 
 test('computeVendorLeaderboard: groups by display vendor, biggest total first', () => {
   const rows = [
-    txn({ amount: 20, type: 'debit', particulars: 'UPIAR/1/DR/ZOMATO LTD/X', category: 'Food & Grocery' }),
-    txn({ amount: 30, type: 'debit', particulars: 'UPIAR/2/DR/zomato ltd/Y', category: 'Food & Grocery' }),
+    txn({ amount: 20, type: 'debit', particulars: 'UPIAR/1/DR/ZOMATO LTD/X', category: 'Food & Dining' }),
+    txn({ amount: 30, type: 'debit', particulars: 'UPIAR/2/DR/zomato ltd/Y', category: 'Food & Dining' }),
     txn({ amount: 40, type: 'debit', particulars: 'UPIAR/3/DR/Zomato Ltd/Z', category: 'Other' }),
-    txn({ amount: 900, type: 'debit', particulars: 'POS:CROMA/PUNE', category: 'General Shopping & Electronics' }),
-    txn({ amount: 5000, type: 'debit', particulars: 'UPIAR/4/DR/GROWW/X', category: 'Trading & Investments' }), // not spend
+    txn({ amount: 900, type: 'debit', particulars: 'POS:CROMA/PUNE', category: 'Shopping' }),
+    txn({ amount: 5000, type: 'debit', particulars: 'UPIAR/4/DR/GROWW/X', category: 'Investments' }), // not spend
     txn({ amount: 15, type: 'credit', particulars: 'UPIAB/5/CR/ZOMATO LTD/X', category: 'Refund' }), // not spend
   ];
   const byTotal = computeVendorLeaderboard(rows);
@@ -435,14 +435,14 @@ test('computeVendorLeaderboard: groups by display vendor, biggest total first', 
     ['Croma', 900, 1],
     ['Zomato Ltd', 90, 3],
   ]);
-  assert.equal(byTotal[1]!.category, 'Food & Grocery'); // majority wins
+  assert.equal(byTotal[1]!.category, 'Food & Dining'); // majority wins
   assert.equal(computeVendorLeaderboard(rows, 1).length, 1);
 });
 
 test('computeSmallPayments: consumption under the threshold only', () => {
   const small = computeSmallPayments([
-    txn({ amount: 99.99, type: 'debit', category: 'Food & Grocery' }),
-    txn({ amount: 100, type: 'debit', category: 'Food & Grocery' }), // not under
+    txn({ amount: 99.99, type: 'debit', category: 'Food & Dining' }),
+    txn({ amount: 100, type: 'debit', category: 'Food & Dining' }), // not under
     txn({ amount: 10, type: 'debit', category: 'Peer Transfers' }), // neutral
     txn({ amount: 5, type: 'credit', category: 'Refund' }),
   ]);
@@ -451,31 +451,31 @@ test('computeSmallPayments: consumption under the threshold only', () => {
 
 test('computeNatureSplit: every consumption rupee lands in one nature', () => {
   const split = computeNatureSplit([
-    txn({ amount: 10, type: 'debit', category: 'Medical' }),
-    txn({ amount: 20, type: 'debit', category: 'Food & Grocery' }),
-    txn({ amount: 30, type: 'debit', category: 'Travel & Trips' }),
+    txn({ amount: 10, type: 'debit', category: 'Health & Fitness' }),
+    txn({ amount: 20, type: 'debit', category: 'Food & Dining' }),
+    txn({ amount: 30, type: 'debit', category: 'Travel' }),
     txn({ amount: 40, type: 'debit', category: 'Unknown' }),
     txn({ amount: 50, type: 'debit', category: null }),
-    txn({ amount: 999, type: 'debit', category: 'Trading & Investments' }),
+    txn({ amount: 999, type: 'debit', category: 'Investments' }),
   ]);
   assert.deepEqual(split, { essential: 10, flexible: 20, discretionary: 30, unsorted: 90, total: 150 });
   for (const cat of CATEGORIES) {
     if (bucketOf({ type: 'debit', category: cat }) !== 'spent') continue;
     if (cat === 'Unknown') continue;
     // every real consumption category has a nature (Income/Refund debits are odd but allowed to be unsorted)
-    if (cat === 'Income' || cat === 'Refund') continue;
+    if (cat === 'Salary' || cat === 'Other Income' || cat === 'Refund') continue;
     assert.ok(CATEGORY_NATURE[cat], `${cat} has no nature`);
   }
 });
 
 test('computeSpendPace: latest month vs the previous calendar month, day by day', () => {
   const rows = [
-    txn({ date: '2026-08-01', amount: 100, type: 'debit', category: 'Food & Grocery' }),
-    txn({ date: '2026-08-10', amount: 300, type: 'debit', category: 'General Shopping & Electronics' }),
-    txn({ date: '2026-08-31', amount: 500, type: 'debit', category: 'General Shopping & Electronics' }),
-    txn({ date: '2026-09-02', amount: 200, type: 'debit', category: 'Food & Grocery' }),
-    txn({ date: '2026-09-05', amount: 50, type: 'credit', category: 'Food & Grocery' }), // refund
-    txn({ date: '2026-09-10', amount: 9000, type: 'debit', category: 'Trading & Investments' }),
+    txn({ date: '2026-08-01', amount: 100, type: 'debit', category: 'Food & Dining' }),
+    txn({ date: '2026-08-10', amount: 300, type: 'debit', category: 'Shopping' }),
+    txn({ date: '2026-08-31', amount: 500, type: 'debit', category: 'Shopping' }),
+    txn({ date: '2026-09-02', amount: 200, type: 'debit', category: 'Food & Dining' }),
+    txn({ date: '2026-09-05', amount: 50, type: 'credit', category: 'Food & Dining' }), // refund
+    txn({ date: '2026-09-10', amount: 9000, type: 'debit', category: 'Investments' }),
   ];
   const pace = computeSpendPace(rows, null)!;
   assert.deepEqual(pace.window, { from: '2026-09-01', to: '2026-09-30' });
@@ -499,8 +499,8 @@ test('computeSpendPace: latest month vs the previous calendar month, day by day'
 
 test('computeSpendPace: no comparison when the data starts mid-way through it', () => {
   const rows = [
-    txn({ date: '2026-08-05', amount: 100, type: 'debit', category: 'General Shopping & Electronics' }),
-    txn({ date: '2026-09-30', amount: 100, type: 'debit', category: 'General Shopping & Electronics' }),
+    txn({ date: '2026-08-05', amount: 100, type: 'debit', category: 'Shopping' }),
+    txn({ date: '2026-09-30', amount: 100, type: 'debit', category: 'Shopping' }),
   ];
   const pace = computeSpendPace(rows, null)!;
   assert.equal(pace.baselineWindow, null);
@@ -511,9 +511,9 @@ test('computeSpendPace: no comparison when the data starts mid-way through it', 
 
 test('computeSpendPace: a custom range compares to the equal window before it', () => {
   const rows = [
-    txn({ date: '2026-09-01', amount: 70, type: 'debit', category: 'General Shopping & Electronics' }),
-    txn({ date: '2026-09-08', amount: 30, type: 'debit', category: 'General Shopping & Electronics' }),
-    txn({ date: '2026-09-20', amount: 30, type: 'debit', category: 'General Shopping & Electronics' }),
+    txn({ date: '2026-09-01', amount: 70, type: 'debit', category: 'Shopping' }),
+    txn({ date: '2026-09-08', amount: 30, type: 'debit', category: 'Shopping' }),
+    txn({ date: '2026-09-20', amount: 30, type: 'debit', category: 'Shopping' }),
   ];
   const pace = computeSpendPace(rows, { from: '2026-09-08', to: '2026-09-14' })!;
   assert.equal(pace.baselineKind, 'range');
@@ -526,19 +526,19 @@ test('computeSpendPace: a custom range compares to the equal window before it', 
 
 test('computeCategoryBreakdown: ids, top vendors and the change against baseline rows', () => {
   const rows = [
-    txn({ amount: 300, type: 'debit', particulars: 'UPIAR/1/DR/JIOMART/X', category: 'Food & Grocery' }),
-    txn({ amount: 200, type: 'debit', particulars: 'UPIAR/2/DR/SWIGGY/X', category: 'Food & Grocery' }),
-    txn({ amount: 50, type: 'debit', particulars: 'UPIAR/3/DR/ZEPTO/X', category: 'Food & Grocery' }),
-    txn({ amount: 900, type: 'debit', particulars: 'POS:INDIGO/DEL', category: 'Travel & Trips' }),
+    txn({ amount: 300, type: 'debit', particulars: 'UPIAR/1/DR/JIOMART/X', category: 'Food & Dining' }),
+    txn({ amount: 200, type: 'debit', particulars: 'UPIAR/2/DR/SWIGGY/X', category: 'Food & Dining' }),
+    txn({ amount: 50, type: 'debit', particulars: 'UPIAR/3/DR/ZEPTO/X', category: 'Food & Dining' }),
+    txn({ amount: 900, type: 'debit', particulars: 'POS:INDIGO/DEL', category: 'Travel' }),
   ];
   const baseline = [
-    txn({ amount: 100, type: 'debit', particulars: 'UPIAR/4/DR/JIOMART/X', category: 'Food & Grocery' }),
-    txn({ amount: 40, type: 'debit', particulars: 'UPIAR/5/DR/OLA/X', category: 'Transport' }), // not in this period
+    txn({ amount: 100, type: 'debit', particulars: 'UPIAR/4/DR/JIOMART/X', category: 'Food & Dining' }),
+    txn({ amount: 40, type: 'debit', particulars: 'UPIAR/5/DR/OLA/X', category: 'Transport & Fuel' }), // not in this period
   ];
   const slices = computeCategoryBreakdown(rows, baseline);
   assert.deepEqual(slices.map((s) => [s.category, s.prevTotal]), [
-    ['Travel & Trips', 0], // new this period
-    ['Food & Grocery', 100],
+    ['Travel', 0], // new this period
+    ['Food & Dining', 100],
   ]);
   const food = slices[1]!;
   assert.deepEqual(food.topVendors, ['Jiomart', 'Swiggy']);
@@ -552,11 +552,11 @@ test('computeHabits: 3+ payments, median visit, most often first', () => {
   const rows = [
     chai(20), chai(20), chai(60), chai(20), // 4 visits, median 20
     ...[300, 100, 200].map((amount) =>
-      txn({ amount, type: 'debit', particulars: 'UPIAR/2/DR/JIOMART/X', category: 'Food & Grocery' }),
+      txn({ amount, type: 'debit', particulars: 'UPIAR/2/DR/JIOMART/X', category: 'Food & Dining' }),
     ), // 3 visits, median 200
-    txn({ amount: 5000, type: 'debit', particulars: 'POS:CROMA/PUNE', category: 'General Shopping & Electronics' }),
-    txn({ amount: 40, type: 'debit', particulars: 'UPIAR/3/DR/OLA/X', category: 'Transport' }),
-    txn({ amount: 40, type: 'debit', particulars: 'UPIAR/3/DR/OLA/X', category: 'Transport' }), // only twice
+    txn({ amount: 5000, type: 'debit', particulars: 'POS:CROMA/PUNE', category: 'Shopping' }),
+    txn({ amount: 40, type: 'debit', particulars: 'UPIAR/3/DR/OLA/X', category: 'Transport & Fuel' }),
+    txn({ amount: 40, type: 'debit', particulars: 'UPIAR/3/DR/OLA/X', category: 'Transport & Fuel' }), // only twice
   ];
   const habits = computeHabits(rows);
   assert.deepEqual(habits.map((h) => [h.vendor, h.count, h.typical, h.total]), [
@@ -569,11 +569,11 @@ test('computeHabits: 3+ payments, median visit, most often first', () => {
 
 test('computeBiggestPayments: spent rows only, largest first', () => {
   const rows = [
-    txn({ amount: 100, type: 'debit', category: 'Food & Grocery' }),
-    txn({ amount: 900, type: 'debit', category: 'Travel & Trips' }),
-    txn({ amount: 50000, type: 'debit', category: 'Trading & Investments' }), // not spending
-    txn({ amount: 8000, type: 'credit', category: 'Income' }),
-    txn({ amount: 400, type: 'debit', category: 'Medical' }),
+    txn({ amount: 100, type: 'debit', category: 'Food & Dining' }),
+    txn({ amount: 900, type: 'debit', category: 'Travel' }),
+    txn({ amount: 50000, type: 'debit', category: 'Investments' }), // not spending
+    txn({ amount: 8000, type: 'credit', category: 'Salary' }),
+    txn({ amount: 400, type: 'debit', category: 'Health & Fitness' }),
   ];
   assert.deepEqual(computeBiggestPayments(rows, 2).map((r) => r.amount), [900, 400]);
 });

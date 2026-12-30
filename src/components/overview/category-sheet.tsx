@@ -13,7 +13,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import type { CategoryType } from '@/lib/categories';
+import type { CategoryName } from '@/lib/categories';
 import { bucketOf, computeVendorLeaderboard, type CategorySlice } from '@/lib/dashboard';
 import { formatDay, formatInrWhole, formatNumber } from '@/lib/format';
 import { prettyVendor } from '@/lib/vendor';
@@ -36,7 +36,7 @@ export function CategorySheet({
   slice,
   baselineLabel,
 }: {
-  category: CategoryType | null;
+  category: CategoryName | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   slice: CategorySlice | null;

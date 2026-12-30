@@ -14,7 +14,7 @@ import {
   type PromptAccount,
   type ScopeOperation,
 } from './agent-plan';
-import { CATEGORIES, type CategoryType } from './categories';
+import { CATEGORIES, type CategoryName } from './categories';
 import { normalizeMatchKey } from './parse-statement';
 import { sanitizeForLlm } from './sanitize-for-llm';
 import { joinSettlement } from './settlement-fields';
@@ -30,9 +30,9 @@ export interface AgentToolContext {
   scopeRef: { current: ChatFilterState };
   /** The user's accounts — ids the model may scope to, and names for rows. */
   accounts: readonly PromptAccount[];
+  /** Every category this user may set: built-ins, then their own. */
+  categories?: readonly CategoryName[];
 }
-
-const categoryEnum = z.enum(CATEGORIES as [CategoryType, ...CategoryType[]]);
 const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'expected an ISO date, e.g. 2026-09-01');
@@ -79,6 +79,8 @@ async function loadUserRules(userId: string): Promise<Rule[]> {
 }
 
 export function createAgentTools(ctx: AgentToolContext) {
+  const allowed = ctx.categories ?? CATEGORIES;
+  const categoryEnum = z.enum(allowed as [CategoryName, ...CategoryName[]]);
   // The AI SDK runs tool calls within one step in parallel (Promise.all);
   // queue every execute so "set_scope, then query" runs in emission order.
   let queue: Promise<unknown> = Promise.resolve();

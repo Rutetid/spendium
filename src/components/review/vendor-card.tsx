@@ -10,13 +10,13 @@ import { Money } from '@/components/money';
 import { buttonVariants } from '@/components/ui/button';
 import { undoRuleWrite, useSaveRule, type RuleWrite } from '@/hooks/use-rules';
 import { notify } from '@/lib/toast';
-import type { CategoryType } from '@/lib/categories';
+import type { CategoryName } from '@/lib/categories';
 import { formatDay, formatInr } from '@/lib/format';
 import { EASE } from '@/lib/motion';
 import type { VendorGroup } from '@/lib/review-queue';
 
 export interface Answer {
-  category: CategoryType;
+  category: CategoryName;
   changed: number;
   /** The vendor had been sorted differently before: new payments will ask. */
   varies: boolean;
@@ -25,7 +25,7 @@ export interface Answer {
 /** Payments to and from a person (a UPI handle, not a shop) can be anything:
  * offer "it varies" and "it's my own account" beside the categories. */
 function looksLikePerson(group: VendorGroup): boolean {
-  return group.guess === null || group.guess === 'Peer Transfers' || group.guess === 'Income';
+  return group.guess === null || group.guess === 'Peer Transfers' || group.guess === 'Other Income';
 }
 
 /**
@@ -50,7 +50,7 @@ export function VendorCard({
   const save = useSaveRule();
   const [open, setOpen] = useState(false);
 
-  const choose = (category: CategoryType) => {
+  const choose = (category: CategoryName) => {
     if (category === 'Unknown' || save.isPending) return;
     save.mutate(
       {
@@ -229,7 +229,7 @@ export function VendorCard({
 }
 
 /** Every Review answer can be taken back: the rule changes and the rows. */
-function offerUndo(group: VendorGroup, category: CategoryType, write: RuleWrite) {
+function offerUndo(group: VendorGroup, category: CategoryName, write: RuleWrite) {
   const n = write.transactions.length;
   notify(`${group.vendor} is ${category}`, {
     description: write.varies

@@ -1,10 +1,10 @@
-import type { CategoryType } from './categories';
+import type { CategoryName } from './categories';
 import type { ParsedTransaction } from './parse-statement';
 
 export interface MatchRule {
   id: string;
   vendorPattern: string;
-  category: CategoryType;
+  category: CategoryName;
   confidence: number;
   alternates: readonly string[];
   /** Only money out ('debit') or in ('credit'); default both. */
@@ -14,7 +14,7 @@ export interface MatchRule {
 }
 
 export type MatchedTransaction = Omit<ParsedTransaction, 'category'> & {
-  category: CategoryType | null;
+  category: CategoryName | null;
 };
 
 export function matchRules(

@@ -1,4 +1,4 @@
-import { CATEGORIES, type CategoryType } from './categories';
+import { categoryGuide, type CategoryName, type CustomCategory } from './categories';
 import { normalizeMatchKey } from './parse-statement';
 
 /**
@@ -10,7 +10,7 @@ import { normalizeMatchKey } from './parse-statement';
 export interface RuleRecord {
   id: string;
   vendorPattern: string;
-  category: CategoryType;
+  category: CategoryName;
   confidence: number;
   alternates: readonly string[];
   direction?: 'any' | 'debit' | 'credit';
@@ -23,25 +23,25 @@ export interface RuleRecord {
  * normalization Step 2's matcher stores), never the raw user text.
  */
 export type RuleChangePlan =
-  | { action: 'insert'; vendorPattern: string; category: CategoryType }
+  | { action: 'insert'; vendorPattern: string; category: CategoryName }
   | {
       action: 'append-alternate';
       ruleId: string;
       vendorPattern: string;
-      category: CategoryType;
-      newAlternate: CategoryType;
+      category: CategoryName;
+      newAlternate: CategoryName;
     }
   | {
       action: 'noop';
       reason: 'empty-pattern' | 'same-category' | 'already-alternate';
       vendorPattern: string;
-      category: CategoryType;
+      category: CategoryName;
     };
 
 export function planRuleChange(
   existing: readonly RuleRecord[],
   rawPattern: string,
-  category: CategoryType,
+  category: CategoryName,
   direction: 'any' | 'debit' | 'credit' = 'any',
 ): RuleChangePlan {
   const vendorPattern = normalizeMatchKey(rawPattern);
@@ -86,12 +86,12 @@ export interface BulkFilters {
   /** 0 = Sunday … 6 = Saturday. */
   weekdays?: readonly number[];
   /** Rows must currently be in one of these; null = no category yet. */
-  currentCategories?: readonly (CategoryType | null)[];
+  currentCategories?: readonly (CategoryName | null)[];
   vendorText?: string;
 }
 
 /** By default bulk edits only touch rows nobody has decided on. */
-export const BULK_DEFAULT_CURRENT: readonly (CategoryType | null)[] = [
+export const BULK_DEFAULT_CURRENT: readonly (CategoryName | null)[] = [
   null,
   'Unknown',
   'Other',
@@ -99,7 +99,7 @@ export const BULK_DEFAULT_CURRENT: readonly (CategoryType | null)[] = [
 ];
 
 export function selectForBulk<
-  T extends { date: string; amount: number; type: string; category: CategoryType | null; particulars: string },
+  T extends { date: string; amount: number; type: string; category: CategoryName | null; particulars: string },
 >(rows: readonly T[], f: BulkFilters): T[] {
   const current = new Set(f.currentCategories ?? BULK_DEFAULT_CURRENT);
   const vendor = f.vendorText ? normalizeMatchKey(f.vendorText) : '';
@@ -118,12 +118,12 @@ export function selectForBulk<
 }
 
 export interface QueryFilters {
-  category?: CategoryType;
+  category?: CategoryName;
   /** Rows must have one of these categories (OR). Merged from the client-held
    * scope; single-category calls collapse into `category` at the call site. */
-  includedCategories?: readonly CategoryType[];
+  includedCategories?: readonly CategoryName[];
   /** Rows with these categories are dropped — applied AFTER inclusions. */
-  excludedCategories?: readonly CategoryType[];
+  excludedCategories?: readonly CategoryName[];
   dateRange?: { from?: string; to?: string };
   vendorPattern?: string;
   needsReview?: boolean;
@@ -137,8 +137,8 @@ export interface QueryFilters {
  * set_scope tool — never re-derived from model prose. */
 export interface ChatFilterState {
   dateRange?: { from: string; to: string };
-  excludedCategories: CategoryType[];
-  includedCategories: CategoryType[];
+  excludedCategories: CategoryName[];
+  includedCategories: CategoryName[];
   /** Only these accounts; missing or empty = every account. */
   accountIds?: string[];
 }
@@ -150,15 +150,15 @@ export function emptyScope(): ChatFilterState {
 /** One deterministic state transition per set_scope call — the union keeps
  * each operation unambiguous for the model and trivially testable in code. */
 export type ScopeOperation =
-  | { operation: 'exclude'; categories: CategoryType[] }
-  | { operation: 'unexclude'; categories: CategoryType[] }
-  | { operation: 'set_inclusions'; categories: CategoryType[] }
+  | { operation: 'exclude'; categories: CategoryName[] }
+  | { operation: 'unexclude'; categories: CategoryName[] }
+  | { operation: 'set_inclusions'; categories: CategoryName[] }
   | { operation: 'set_date_range'; dateRange: { from: string; to: string } }
   | { operation: 'clear_date_range' }
   | { operation: 'set_accounts'; accountIds: string[] }
   | { operation: 'reset' };
 
-const dedupe = (values: CategoryType[]): CategoryType[] => [...new Set(values)];
+const dedupe = (values: CategoryName[]): CategoryName[] => [...new Set(values)];
 
 export function applyScopeOperation(
   scope: ChatFilterState,
@@ -199,7 +199,7 @@ export function applyScopeOperation(
 
 /** Per-call arguments of query_transactions (the model-facing tool input). */
 export interface CallFilters {
-  category?: CategoryType;
+  category?: CategoryName;
   dateRange?: { from?: string; to?: string };
   vendorPattern?: string;
   needsReview?: boolean;
@@ -377,6 +377,8 @@ export interface AgentPromptOptions {
   /** The user's accounts, by id and display name only (never the stored
    * last 4 digits, beyond whatever the user put in the name). */
   accounts?: readonly PromptAccount[];
+  /** Categories the user made; allowed like built-ins, each counts like its base. */
+  customCategories?: readonly CustomCategory[];
 }
 
 export interface PromptAccount {
@@ -443,7 +445,14 @@ export function buildAgentSystemPrompt({
   scope,
   recentRows,
   accounts = [],
+  customCategories = [],
 }: AgentPromptOptions): string {
+  const customSection =
+    customCategories.length === 0
+      ? ''
+      : `\n\nThe user's own categories (also allowed, exact strings; each is treated as the built-in in brackets for totals; say "treated as" if you explain it):\n${customCategories
+          .map((c) => `- ${c.name} (treated as ${c.base})${c.description ? `: ${c.description}` : ''}`)
+          .join('\n')}`;
   const ruleLines =
     rules.length === 0
       ? '(none saved yet)'
@@ -469,7 +478,10 @@ export function buildAgentSystemPrompt({
 
 Today's date: ${today} (ISO; use it to interpret relative dates like "this month").
 
-Allowed categories (exact strings): ${CATEGORIES.join(', ')}
+Allowed categories (exact strings) and what belongs in each:
+${categoryGuide()}${customSection}
+
+How they count: spending categories are money out; Salary and Other Income are income; Refund is netted off spending; Investments is saving (SIPs, stocks, FDs), not spending; Peer Transfers and Own Transfers count as neither. "How much did I earn" means Salary + Other Income. "Food" in a question usually means Food & Dining and Groceries together; say which you included. Credit card bill payments sit in EMI & Loans for now.
 
 Current saved rules — patterns are pre-normalized (lowercase, alphanumeric only), a rule matches a transaction when its description CONTAINS the pattern:
 ${ruleLines}
@@ -482,7 +494,7 @@ Tools:
 - query_transactions: fetch matching transactions plus code-computed sums. Applies the current query scope automatically; pass ignoreScope:true only to LOCATE a row the user references for a flag/mark action — never for spending totals. Use this for ANY number — never add or estimate amounts yourself.
 - set_scope: record scope changes ("exclude X", "also exclude Y", "only show Z", a date range, "only my HDFC account") or reset it for a fresh topic. It does NOT touch the database.
 - flag_for_review: set the review flag on a single transaction.
-- bulk_categorize: set a category on EXISTING rows picked by shape (amount range, money in/out, dates, weekdays) rather than by vendor. For the many small payments to different people (autos, snacks): "payments under 40 on weekdays are transport" -> bulk_categorize with maxAmount 40, type debit, weekdays [1,2,3,4,5], category Transport. By default it only touches rows with no real category yet (none, Unknown, Other, Daily Expenses); never widen that unless the user asks.
+- bulk_categorize: set a category on EXISTING rows picked by shape (amount range, money in/out, dates, weekdays) rather than by vendor. For the many small payments to different people (autos, snacks): "payments under 40 on weekdays are transport" -> bulk_categorize with maxAmount 40, type debit, weekdays [1,2,3,4,5], category Transport & Fuel. By default it only touches rows with no real category yet (none, Unknown, Other, Daily Expenses); never widen that unless the user asks.
 - settle_transactions: group money passed through the user so it counts as neither spending nor income (Dad sent 1500 that covered the pharmacy payments). Find the rows with query_transactions first, then pass their ids: at least one credit and one debit. Amounts need not match; the uncovered remainder still counts.
 
 How to act:
@@ -493,13 +505,13 @@ How to act:
 - References: to resolve "that one", "the third one", "this row" use the most recent query result listed above (ids included), or run query_transactions yourself. If the referenced row is hidden by the current scope (e.g. the user excluded its category but now wants to act on it), re-query with ignoreScope:true to locate it for the action. If exactly one row matches the reference, act on it immediately (flag/mark with its id) without asking. If several rows match, name them briefly and ask which one. Row actions (flag/mark/undo) NEVER change the scope.
 - You may see the immediately preceding exchange (the user's previous message and your reply to it) as context — follow-ups like "exclude the trading investment" refer to THAT exchange. Anything older is not in your context; the saved rules above are the long-term memory. If a follow-up could refer to something older, ask the user instead of guessing.
 - The user's table currently shows ${transactionCount} transaction(s) from their uploaded statement — corrections about existing spending apply to THOSE rows.
-- A categorization correction for a vendor ("X is really Y", "mark X as Y", "always mark X as Y", "remember X is Y") -> call create_rule AND apply_bulk_edit TOGETHER in the same turn. create_rule remembers it for future uploads; apply_bulk_edit fixes the rows already in the table. Example: "BITCANT is the college canteen, always mark it as Food & Grocery" -> BOTH tools with vendorPattern "BITCANT" and category "Food & Grocery", same turn.
+- A categorization correction for a vendor ("X is really Y", "mark X as Y", "always mark X as Y", "remember X is Y") -> call create_rule AND apply_bulk_edit TOGETHER in the same turn. create_rule remembers it for future uploads; apply_bulk_edit fixes the rows already in the table. Example: "BITCANT is the college canteen, always mark it as Food & Dining" -> BOTH tools with vendorPattern "BITCANT" and category "Food & Dining", same turn.
 - Skip apply_bulk_edit ONLY when the user explicitly protects existing rows ("for future uploads only", "don't change the existing ones").
 - Questions ("how much", "show me", "what") -> query_transactions only; do not create rules.
 - If create_rule reports an existing rule with a different category, tell the user the new category was recorded as an alternate and future matches will be flagged for review. Never claim the original rule was replaced.
 - People who sometimes send income and sometimes pay the user back: create_rule takes direction ("credit" = money in, "debit" = money out) and mode "ask" (suggest the category but always flag the row for the user). "Dad's money in, always ask me" -> create_rule with direction credit, mode ask; no apply_bulk_edit.
 - Accounts: when the user names one of their accounts or banks ("in HDFC", "from my SBI account"), call set_scope with operation "set_accounts" and that account's id from the list above (it is a refinement cue like a date range); "all accounts" -> set_accounts with an empty list. If the name could mean several accounts, ask which. query_transactions also takes accountIds for a one-off lookup. Each returned row names its account; mention it when the user has more than one account.
 - Own Transfers rows are money the user moved between their own accounts (row field ownTransfer: true). They are neither spending nor income: for "how much did I spend/earn" exclude Own Transfers (set_scope exclude) unless the user is asking about transfers. Never put a row into Own Transfers unless the user says it went to or came from their own account.
-- Small everyday payments to individuals belong in Daily Expenses unless the user names something more specific.
+- Small everyday payments to individuals belong in Daily Expenses unless the user names something more specific ("that's my kirana" -> Groceries, "my maid" -> Rent).
 - Reply concisely with the exact counts/amounts the tools returned. Never invent figures. If a tool reports an error or zero matches, say so plainly.`;
 }

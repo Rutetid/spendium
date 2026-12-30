@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { ChatFilterState, RecentQueryRow } from '@/lib/agent-plan';
-import type { CategoryType } from '@/lib/categories';
+import type { CategoryName } from '@/lib/categories';
+
+const isName = (c: unknown): c is CategoryName => typeof c === 'string' && c.length > 0;
 import type { ChangeSummary } from '@/lib/change-diff';
 
 /** What a mutating reply actually changed, computed client-side by diffing
@@ -9,7 +11,7 @@ import type { ChangeSummary } from '@/lib/change-diff';
 export interface ChatReceipt {
   summary: ChangeSummary;
   ids: string[];
-  rules: { pattern: string; category: CategoryType }[];
+  rules: { pattern: string; category: CategoryName }[];
 }
 
 export interface ChatMessage {
@@ -99,7 +101,16 @@ export const useChatStore = create<ChatState>()(
         return {
           ...current,
           messages: Array.isArray(p.messages) ? p.messages : current.messages,
-          filterState: p.filterState ?? current.filterState,
+          // Category names can change between versions. The chat API drops
+          // names it doesn't know (custom ones are checked there), so only
+          // non-strings are filtered here.
+          filterState: p.filterState
+            ? {
+                ...p.filterState,
+                excludedCategories: (p.filterState.excludedCategories ?? []).filter(isName),
+                includedCategories: (p.filterState.includedCategories ?? []).filter(isName),
+              }
+            : current.filterState,
           lastResultRows: p.lastResultRows ?? current.lastResultRows,
         };
       },

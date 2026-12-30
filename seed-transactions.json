@@ -14,7 +14,7 @@
     "particulars": "GROWW",
     "amount": 1335.0,
     "type": "debit",
-    "category": "Trading & Investments",
+    "category": "Investments",
     "tags": [
       "Groww"
     ]
@@ -25,7 +25,7 @@
     "particulars": "GROWW",
     "amount": 1535.0,
     "type": "debit",
-    "category": "Trading & Investments",
+    "category": "Investments",
     "tags": [
       "Groww"
     ]
@@ -36,7 +36,7 @@
     "particulars": "Jai mata",
     "amount": 45.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -47,7 +47,7 @@
     "particulars": "PATLIPUT",
     "amount": 54.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -58,7 +58,7 @@
     "particulars": "Blinkit",
     "amount": 211.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Groceries",
     "tags": [
       "Delivery"
     ]
@@ -102,7 +102,7 @@
     "particulars": "GROWW",
     "amount": 118.0,
     "type": "debit",
-    "category": "Trading & Investments",
+    "category": "Investments",
     "tags": [
       "Groww"
     ]
@@ -113,7 +113,7 @@
     "particulars": "PRAMOD K",
     "amount": 70.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -124,7 +124,7 @@
     "particulars": "HARI OM",
     "amount": 130.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -146,7 +146,7 @@
     "particulars": "GROWW",
     "amount": 908.0,
     "type": "debit",
-    "category": "Trading & Investments",
+    "category": "Investments",
     "tags": [
       "Groww"
     ]
@@ -157,7 +157,7 @@
     "particulars": "Kanishka",
     "amount": 55.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -168,7 +168,7 @@
     "particulars": "BIT CANT",
     "amount": 30.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -190,7 +190,7 @@
     "particulars": "Flipkart",
     "amount": 560.0,
     "type": "debit",
-    "category": "General Shopping & Electronics",
+    "category": "Shopping",
     "tags": [
       "E-commerce"
     ]
@@ -201,7 +201,7 @@
     "particulars": "GULLAKT",
     "amount": 672.0,
     "type": "debit",
-    "category": "Clothing & Apparel",
+    "category": "Shopping",
     "tags": [
       "Myntra",
       "Gullak"
@@ -213,7 +213,7 @@
     "particulars": "Myntra",
     "amount": 137.0,
     "type": "debit",
-    "category": "Clothing & Apparel",
+    "category": "Shopping",
     "tags": [
       "E-commerce"
     ]
@@ -224,7 +224,7 @@
     "particulars": "GULLAKT",
     "amount": 148.12,
     "type": "debit",
-    "category": "Clothing & Apparel",
+    "category": "Shopping",
     "tags": [
       "Myntra",
       "Gullak"
@@ -236,7 +236,7 @@
     "particulars": "POS FLIPKART",
     "amount": 16.0,
     "type": "debit",
-    "category": "General Shopping & Electronics",
+    "category": "Shopping",
     "tags": [
       "E-commerce"
     ]
@@ -247,7 +247,7 @@
     "particulars": "GULLAKT",
     "amount": 1.0,
     "type": "debit",
-    "category": "Clothing & Apparel",
+    "category": "Shopping",
     "tags": [
       "Myntra",
       "Gullak"
@@ -259,7 +259,7 @@
     "particulars": "GROWW",
     "amount": 1115.0,
     "type": "debit",
-    "category": "Trading & Investments",
+    "category": "Investments",
     "tags": [
       "Groww"
     ]
@@ -270,7 +270,7 @@
     "particulars": "Swiggy Instamart",
     "amount": 550.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Groceries",
     "tags": [
       "Delivery"
     ]
@@ -281,7 +281,7 @@
     "particulars": "Kanishka",
     "amount": 20.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -292,7 +292,7 @@
     "particulars": "GROWW",
     "amount": 3.44,
     "type": "credit",
-    "category": "Trading & Investments",
+    "category": "Investments",
     "tags": [
       "Groww",
       "Withdrawal"
@@ -304,7 +304,7 @@
     "particulars": "Groww Invest",
     "amount": 77.76,
     "type": "credit",
-    "category": "Trading & Investments",
+    "category": "Investments",
     "tags": [
       "Groww",
       "Withdrawal"
@@ -327,7 +327,7 @@
     "particulars": "Healthifyme",
     "amount": 49.0,
     "type": "debit",
-    "category": "Subscriptions & Utilities",
+    "category": "Bills & Utilities",
     "tags": [
       "App"
     ]
@@ -338,7 +338,7 @@
     "particulars": "kanoharelectri",
     "amount": 14536.0,
     "type": "debit",
-    "category": "Trading & Investments",
+    "category": "Investments",
     "tags": [
       "IPO Allotment"
     ]
@@ -349,7 +349,7 @@
     "particulars": "PATLIPUT",
     "amount": 35.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -360,7 +360,7 @@
     "particulars": "PRAMOD K",
     "amount": 6.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -371,7 +371,7 @@
     "particulars": "PRAMOD",
     "amount": 20.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -382,7 +382,7 @@
     "particulars": "Kanishka",
     "amount": 12.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -404,7 +404,7 @@
     "particulars": "Jai mata",
     "amount": 10.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -437,7 +437,7 @@
     "particulars": "Amazon",
     "amount": 414.49,
     "type": "debit",
-    "category": "General Shopping & Electronics",
+    "category": "Shopping",
     "tags": [
       "E-commerce"
     ]
@@ -448,7 +448,7 @@
     "particulars": "PATLIPUT",
     "amount": 25.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -459,7 +459,7 @@
     "particulars": "Kanishka",
     "amount": 35.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -470,7 +470,7 @@
     "particulars": "BROKEN TU",
     "amount": 1.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -492,7 +492,7 @@
     "particulars": "Raise Se",
     "amount": 5000.0,
     "type": "debit",
-    "category": "Trading & Investments",
+    "category": "Investments",
     "tags": [
       "Deposit"
     ]
@@ -503,7 +503,7 @@
     "particulars": "Kanishka",
     "amount": 35.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -525,7 +525,7 @@
     "particulars": "Amazon P",
     "amount": 75.0,
     "type": "debit",
-    "category": "General Shopping & Electronics",
+    "category": "Shopping",
     "tags": [
       "E-commerce"
     ]
@@ -536,7 +536,7 @@
     "particulars": "RAISESECURITIESPRIV",
     "amount": 4609.0,
     "type": "credit",
-    "category": "Trading & Investments",
+    "category": "Investments",
     "tags": [
       "Withdrawal"
     ]
@@ -547,7 +547,7 @@
     "particulars": "GROWW",
     "amount": 13453.61,
     "type": "credit",
-    "category": "Trading & Investments",
+    "category": "Investments",
     "tags": [
       "Withdrawal"
     ]
@@ -558,7 +558,7 @@
     "particulars": "Kanishka",
     "amount": 20.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -569,7 +569,7 @@
     "particulars": "Kanishka",
     "amount": 15.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -580,7 +580,7 @@
     "particulars": "JioMart",
     "amount": 768.65,
     "type": "debit",
-    "category": "General Shopping & Electronics",
+    "category": "Shopping",
     "tags": [
       "Grocery/Shopping"
     ]
@@ -602,7 +602,7 @@
     "particulars": "Kanishka",
     "amount": 15.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -613,7 +613,7 @@
     "particulars": "Anishme",
     "amount": 60.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -624,7 +624,7 @@
     "particulars": "Md Afzal",
     "amount": 190.0,
     "type": "debit",
-    "category": "General Shopping & Electronics",
+    "category": "Shopping",
     "tags": [
       "Phone Glass"
     ]
@@ -635,7 +635,7 @@
     "particulars": "Ravindre",
     "amount": 280.0,
     "type": "debit",
-    "category": "Clothing & Apparel",
+    "category": "Shopping",
     "tags": [
       "Vendor"
     ]
@@ -646,7 +646,7 @@
     "particulars": "BIT CANT",
     "amount": 40.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -657,7 +657,7 @@
     "particulars": "GROWW",
     "amount": 4736.79,
     "type": "credit",
-    "category": "Trading & Investments",
+    "category": "Investments",
     "tags": [
       "Withdrawal"
     ]
@@ -668,7 +668,7 @@
     "particulars": "Kanishka",
     "amount": 13.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]
@@ -679,7 +679,7 @@
     "particulars": "MS SNAN",
     "amount": 592.0,
     "type": "debit",
-    "category": "Travel & Trips",
+    "category": "Travel",
     "tags": [
       "Trip with friends"
     ]
@@ -690,7 +690,7 @@
     "particulars": "Modifue",
     "amount": 438.0,
     "type": "debit",
-    "category": "Travel & Trips",
+    "category": "Travel",
     "tags": [
       "Trip with friends"
     ]
@@ -701,7 +701,7 @@
     "particulars": "Shreesa",
     "amount": 40.0,
     "type": "debit",
-    "category": "Travel & Trips",
+    "category": "Travel",
     "tags": [
       "Trip with friends"
     ]
@@ -712,7 +712,7 @@
     "particulars": "nationalstock",
     "amount": 14280.0,
     "type": "debit",
-    "category": "Trading & Investments",
+    "category": "Investments",
     "tags": [
       "Deposit"
     ]
@@ -723,7 +723,7 @@
     "particulars": "AJIT SAH",
     "amount": 55.0,
     "type": "debit",
-    "category": "Travel & Trips",
+    "category": "Travel",
     "tags": [
       "Trip with friends"
     ]
@@ -734,7 +734,7 @@
     "particulars": "Sunil st",
     "amount": 1.0,
     "type": "debit",
-    "category": "Travel & Trips",
+    "category": "Travel",
     "tags": [
       "Trip with friends"
     ]
@@ -745,7 +745,7 @@
     "particulars": "Sunil st",
     "amount": 510.0,
     "type": "debit",
-    "category": "Travel & Trips",
+    "category": "Travel",
     "tags": [
       "Trip with friends"
     ]
@@ -756,7 +756,7 @@
     "particulars": "MS MADHU",
     "amount": 341.0,
     "type": "debit",
-    "category": "Travel & Trips",
+    "category": "Travel",
     "tags": [
       "Trip with friends"
     ]
@@ -767,7 +767,7 @@
     "particulars": "Jharkhand",
     "amount": 850.0,
     "type": "debit",
-    "category": "Travel & Trips",
+    "category": "Travel",
     "tags": [
       "Trip with friends"
     ]
@@ -778,7 +778,7 @@
     "particulars": "AKASH KU",
     "amount": 40.0,
     "type": "debit",
-    "category": "Travel & Trips",
+    "category": "Travel",
     "tags": [
       "Trip with friends"
     ]
@@ -789,7 +789,7 @@
     "particulars": "Sms Charges",
     "amount": 47.5,
     "type": "debit",
-    "category": "Bank Charges",
+    "category": "Fees & Charges",
     "tags": [
       "Fee"
     ]
@@ -800,7 +800,7 @@
     "particulars": "Aditya K",
     "amount": 520.0,
     "type": "debit",
-    "category": "Travel & Trips",
+    "category": "Travel",
     "tags": [
       "Trip with friends"
     ]
@@ -811,7 +811,7 @@
     "particulars": "Kanishka",
     "amount": 12.0,
     "type": "debit",
-    "category": "Food & Grocery",
+    "category": "Food & Dining",
     "tags": [
       "Vendor"
     ]

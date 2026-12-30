@@ -1,6 +1,6 @@
 import type { Transaction } from '@/db/schema';
 import { filterTransactions, type RuleRecord } from './agent-plan';
-import type { CategoryType } from './categories';
+import { baseCategory, INCOME_CATEGORIES, type CategoryName, type CategoryType } from './categories';
 import { normalizeMatchKey } from './parse-statement';
 import { prettyVendor } from './vendor';
 
@@ -28,7 +28,7 @@ const money = (value: number): number =>
  *                 (unknown counts as spend until proven otherwise)
  * - refund:       consumption-category credits (refunds, cashback,
  *                 reversals) — they reduce spent, they are not income
- * - invested:     Trading & Investments, deposits out and withdrawals in
+ * - invested:     Investments, deposits out and withdrawals in
  * - neutral:      Peer Transfers and Own Transfers (between the user's own
  *                 accounts) either way: kept out of the main numbers.
  *                 Peer payments that were really spending (a trip split) are
@@ -44,11 +44,12 @@ export type Bucket =
   | 'unclassified';
 
 export function bucketOf(row: Pick<Transaction, 'type' | 'category'>): Bucket {
-  const cat = row.category;
-  if (cat === 'Trading & Investments') return 'invested';
+  // A custom category counts like the built-in it's based on.
+  const cat = row.category === null ? null : baseCategory(row.category);
+  if (cat === 'Investments') return 'invested';
   if (cat === 'Peer Transfers' || cat === 'Own Transfers') return 'neutral';
   if (row.type === 'debit') return 'spent';
-  if (cat === 'Income') return 'income';
+  if (cat && INCOME_CATEGORIES.has(cat)) return 'income';
   if (cat === null || cat === 'Unknown' || cat === 'Other') return 'unclassified';
   return 'refund';
 }
@@ -132,7 +133,7 @@ export function percentChange(current: number, prev: number): number | null {
 }
 
 export interface CategorySlice {
-  category: CategoryType;
+  category: CategoryName;
   total: number;
   count: number;
   /** total / all consumption (before refunds), 0–1. */
@@ -154,7 +155,7 @@ export function computeCategoryBreakdown(
   rows: readonly Transaction[],
   baselineRows?: readonly Transaction[] | null,
 ): CategorySlice[] {
-  const byCategory = new Map<CategoryType, CategorySlice & { vendors: Map<string, { name: string; total: number }> }>();
+  const byCategory = new Map<CategoryName, CategorySlice & { vendors: Map<string, { name: string; total: number }> }>();
   for (const row of rows) {
     if (bucketOf(row) !== 'spent') continue;
     const cat = row.category ?? 'Unknown';
@@ -207,12 +208,12 @@ export interface VendorStat {
   total: number;
   count: number;
   /** The category most of this vendor's payments carry. */
-  category: CategoryType;
+  category: CategoryName;
   ids: string[];
 }
 
 function groupByVendor(rows: readonly Transaction[]): (VendorStat & { amounts: number[] })[] {
-  const byVendor = new Map<string, VendorStat & { amounts: number[]; cats: Map<CategoryType, number> }>();
+  const byVendor = new Map<string, VendorStat & { amounts: number[]; cats: Map<CategoryName, number> }>();
   for (const row of rows) {
     if (bucketOf(row) !== 'spent') continue;
     const vendor = prettyVendor(row.particulars);
@@ -333,15 +334,22 @@ export function computeSmallPayments(
 export type SpendNature = 'essential' | 'flexible' | 'discretionary' | 'unsorted';
 
 export const CATEGORY_NATURE: Partial<Record<CategoryType, Exclude<SpendNature, 'unsorted'>>> = {
-  Medical: 'essential',
-  'Subscriptions & Utilities': 'essential',
-  Transport: 'essential',
-  'Bank Charges': 'essential',
-  'Food & Grocery': 'flexible',
+  Rent: 'essential',
+  'Bills & Utilities': 'essential',
+  Groceries: 'essential',
+  'Transport & Fuel': 'essential',
+  'Health & Fitness': 'essential',
+  Education: 'essential',
+  'EMI & Loans': 'essential',
+  Insurance: 'essential',
+  'Fees & Charges': 'essential',
+  'Food & Dining': 'flexible',
   'Daily Expenses': 'flexible',
-  'Clothing & Apparel': 'flexible',
-  'General Shopping & Electronics': 'discretionary',
-  'Travel & Trips': 'discretionary',
+  'Personal Care': 'flexible',
+  'Family & Gifts': 'flexible',
+  Shopping: 'discretionary',
+  Entertainment: 'discretionary',
+  Travel: 'discretionary',
   Other: 'discretionary',
 };
 
@@ -352,7 +360,7 @@ export function computeNatureSplit(rows: readonly Transaction[]): NatureSplit {
   const split = { essential: 0, flexible: 0, discretionary: 0, unsorted: 0 };
   for (const row of rows) {
     if (bucketOf(row) !== 'spent') continue;
-    const nature = (row.category && CATEGORY_NATURE[row.category]) ?? 'unsorted';
+    const nature = (row.category && CATEGORY_NATURE[baseCategory(row.category)]) ?? 'unsorted';
     split[nature] += row.amount;
   }
   return {
@@ -606,7 +614,7 @@ export interface DashboardQuery {
   rules: readonly RuleRecord[];
   view: 'all' | 'review';
   dateRange?: DateRange | null;
-  categoryFilter?: CategoryType | null;
+  categoryFilter?: CategoryName | null;
   reviewSource?: ReviewSourceFilter;
   sort?: { key: SortKey; dir: SortDir };
 }

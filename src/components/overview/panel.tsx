@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { cn } from 'cn';
-import type { CategoryType } from '@/lib/categories';
+import type { CategoryName } from '@/lib/categories';
 import { useTableStore } from '@/store/use-table-store';
 
 /** A leaf on the binding: one surface step up, a hairline, a quiet title. */
@@ -52,7 +52,7 @@ export function useOpenInLedger() {
       useTableStore.getState().pinIds(ids, label);
       go();
     },
-    category: (category: CategoryType) => {
+    category: (category: CategoryName) => {
       const { resetFilters, setFilter } = useTableStore.getState();
       resetFilters();
       setFilter('type', 'debit');

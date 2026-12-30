@@ -32,12 +32,12 @@ const ruleMatched = txn({
   particulars: 'UPIAR/1/DR/Kanishka/SBIN/ 9125923638@ib',
   matchKey: 'upiar1drkanishkasbin9125923638ib',
   counterparty: 'Kanishka',
-  category: 'Food & Grocery',
+  category: 'Food & Dining',
 });
 const ruleFlagged = txn({
   particulars: 'CONFLICTING HISTORY VENDOR',
   matchKey: 'conflictinghistoryvendor',
-  category: 'Travel & Trips',
+  category: 'Travel',
   isClarificationNeeded: true,
 });
 const needsLlmA = txn({
@@ -52,12 +52,12 @@ const needsLlmB = txn({
 });
 
 const llmA: LlmResult = {
-  category: 'Trading & Investments',
+  category: 'Investments',
   tags: ['groww'],
   confidence: 'high',
 };
 const llmB: LlmResult = {
-  category: 'Food & Grocery',
+  category: 'Food & Dining',
   tags: ['blinkit'],
   confidence: 'low',
 };
@@ -88,7 +88,7 @@ test('merge with mocked LLM response: rule-matched rows untouched, only nulls ov
   assert.deepEqual(merged[2], ruleFlagged);
 
   // Null rows filled from the mocked response, in order.
-  assert.equal(merged[1].category, 'Trading & Investments');
+  assert.equal(merged[1].category, 'Investments');
   assert.deepEqual(merged[1].tags, ['groww']);
   assert.equal(merged[1].isClarificationNeeded, false); // confidence: high
   assert.equal(merged[3].category, 'Unknown'); // low confidence => Unknown
@@ -150,19 +150,20 @@ test('merge: no nulls + empty results passes through untouched', () => {
   assert.deepEqual(mergeLlmResults(allRuleMatched, []), allRuleMatched);
 });
 
-test('buildPrompt: includes fixed category list, batch size, few-shot placeholder and sanitized descriptions', () => {
+test('buildPrompt: includes the category guide, batch size, examples and sanitized descriptions', () => {
   const payload = buildLlmPayload([needsLlmB]);
   const prompt = buildPrompt(payload);
-  assert.match(prompt, /Food & Grocery/);
-  assert.match(prompt, /Trading & Investments/);
+  assert.match(prompt, /Food & Dining/);
+  assert.match(prompt, /Investments/);
   assert.match(prompt, /exactly 1 elements/);
   assert.match(prompt, /\{"elements": \[\.\.\.\]\}/);
   assert.match(prompt, /"high" \| "medium" \| "low"/);
-  assert.match(prompt, /PLACEHOLDER/);
-  assert.match(prompt, /GROWW -> Trading & Investments/);
+  assert.match(prompt, /- Groceries: .*Blinkit/);
+  assert.match(prompt, /SWIGGY -> Food & Dining/);
+  assert.match(prompt, /GROWW \/ Zerodha -> Investments/);
   assert.match(prompt, new RegExp(`0\\. \\[credit ₹${needsLlmB.amount.toFixed(2)}\\] UPIAR/9/DR/Blinkit`));
   assert.match(prompt, /answer "Unknown" with confidence "low"/);
-  assert.match(prompt, /Daily Expenses: everyday payments to individuals/);
+  assert.match(prompt, /- Daily Expenses: small everyday payments to individuals/);
   // Raw PII never appears in the prompt text.
   assert.doesNotMatch(prompt, /@\S+/);
   assert.doesNotMatch(prompt, /\d{9,}/);

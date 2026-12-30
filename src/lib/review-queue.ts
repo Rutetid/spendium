@@ -1,6 +1,6 @@
 import type { Transaction } from '@/db/schema';
 import type { RuleRecord } from './agent-plan';
-import type { CategoryType } from './categories';
+import type { CategoryName } from './categories';
 import { matchedRulesFor, reviewState, type ReviewState } from './dashboard';
 import { normalizeMatchKey } from './parse-statement';
 import { MIN_PATTERN_LENGTH } from './rule-request';
@@ -37,9 +37,9 @@ export interface VendorGroup {
   /** Strongest reason it's here: conflict > unknown > suggested. */
   state: Exclude<ReviewState, 'applied'>;
   /** The categoriser's guess when every suggested row agrees, for one-tap confirm. */
-  guess: CategoryType | null;
+  guess: CategoryName | null;
   /** Categories this vendor's matching rule has disagreed between. */
-  conflicting: CategoryType[];
+  conflicting: CategoryName[];
   firstDate: string;
   lastDate: string;
 }
@@ -107,16 +107,16 @@ export function buildReviewQueue(
     const guesses = new Set(
       group.rows
         .map((row) => row.category)
-        .filter((cat): cat is CategoryType => cat !== null && cat !== 'Unknown'),
+        .filter((cat): cat is CategoryName => cat !== null && cat !== 'Unknown'),
     );
     group.guess = group.state === 'suggested' && guesses.size === 1 ? [...guesses][0]! : null;
     if (group.state === 'conflict') {
       const key = group.rows[0] ? normalizeMatchKey(group.rows[0].particulars) : '';
-      const cats = new Set<CategoryType>();
+      const cats = new Set<CategoryName>();
       for (const rule of rules) {
         if (rule.vendorPattern && key.includes(rule.vendorPattern)) {
           cats.add(rule.category);
-          for (const alt of rule.alternates) cats.add(alt as CategoryType);
+          for (const alt of rule.alternates) cats.add(alt as CategoryName);
         }
       }
       group.conflicting = [...cats];

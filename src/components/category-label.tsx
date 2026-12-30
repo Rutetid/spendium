@@ -1,13 +1,14 @@
 import { cn } from 'cn';
-import { CATEGORY_COLORS, type CategoryType } from '@/lib/categories';
+import { baseCategory, categoryColor, type CategoryName } from '@/lib/categories';
 import { CATEGORY_ICONS } from '@/lib/category-visuals';
 
-export function CategoryDot({ category, className }: { category: CategoryType; className?: string }) {
+
+export function CategoryDot({ category, className }: { category: CategoryName; className?: string }) {
   return (
     <span
       aria-hidden
       className={cn('size-2 shrink-0 rounded-full', className)}
-      style={{ backgroundColor: CATEGORY_COLORS[category] }}
+      style={{ backgroundColor: categoryColor(category) }}
     />
   );
 }
@@ -19,11 +20,12 @@ export function CategoryLabel({
   icon = false,
   className,
 }: {
-  category: CategoryType;
+  category: CategoryName;
   icon?: boolean;
   className?: string;
 }) {
-  const Icon = CATEGORY_ICONS[category];
+  // A custom category wears its base's icon and its own color.
+  const Icon = CATEGORY_ICONS[baseCategory(category)];
   return (
     <span className={cn('inline-flex min-w-0 items-center gap-2', className)}>
       {icon ? (
@@ -31,7 +33,7 @@ export function CategoryLabel({
           aria-hidden
           className="size-3.5 shrink-0"
           strokeWidth={1.8}
-          style={{ color: CATEGORY_COLORS[category] }}
+          style={{ color: categoryColor(category) }}
         />
       ) : (
         <CategoryDot category={category} />
@@ -49,12 +51,13 @@ export function CategoryTile({
   size = 32,
   className,
 }: {
-  category: CategoryType;
+  category: CategoryName;
   size?: number;
   className?: string;
 }) {
-  const Icon = CATEGORY_ICONS[category];
-  const color = CATEGORY_COLORS[category];
+  // A custom category wears its base's icon and its own color.
+  const Icon = CATEGORY_ICONS[baseCategory(category)];
+  const color = categoryColor(category);
   return (
     <span
       aria-hidden

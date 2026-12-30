@@ -1,15 +1,41 @@
 'use client';
 
 import { Combobox } from '@base-ui/react/combobox';
-import { Check, Search } from 'lucide-react';
+import { Check, Plus, Search } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { cn } from 'cn';
 import { CategoryLabel } from '@/components/category-label';
-import { CATEGORIES, type CategoryType } from '@/lib/categories';
+import { CustomCategoryDialog } from '@/components/custom-category-dialog';
+import { CATEGORY_GROUPS, CUSTOM_BASES, type CategoryName } from '@/lib/categories';
+import { useAppStore } from '@/store/use-app-store';
+
+type Group = { value: string; items: CategoryName[] };
+
+const BUILT_IN: Group[] = CATEGORY_GROUPS.map((g) => ({
+  value: g.label,
+  items: g.categories,
+}));
+/** For "Treat it as": built-ins a custom category may be based on. */
+const BASES: Group[] = BUILT_IN.map((g) => ({
+  ...g,
+  items: g.items.filter((c) => (CUSTOM_BASES as CategoryName[]).includes(c)),
+})).filter((g) => g.items.length > 0);
+
+/** Grouped for the combobox: the user's own first, then Spending, Income,
+ * Investments, Not counted. */
+function useGroups(builtInOnly = false): Group[] {
+  const customs = useAppStore((s) => s.customCategories);
+  return useMemo(() => {
+    if (builtInOnly) return BASES;
+    if (customs.length === 0) return BUILT_IN;
+    return [{ value: 'Yours', items: customs.map((c) => c.name) }, ...BUILT_IN];
+  }, [builtInOnly, customs]);
+}
 
 const popupClass =
   'w-64 origin-(--transform-origin) overflow-hidden rounded-lg border border-border-strong bg-popover text-popover-foreground shadow-(--shadow-float) outline-none transition-[opacity,scale] duration-200 ease-smooth data-starting-style:scale-[0.97] data-starting-style:opacity-0 data-ending-style:scale-[0.99] data-ending-style:opacity-0 data-ending-style:duration-150 motion-reduce:data-starting-style:scale-100';
 
-function PickerBody({ placeholder }: { placeholder: string }) {
+function PickerBody({ placeholder, onNew }: { placeholder: string; onNew?: () => void }) {
   return (
     <>
       <div className="flex items-center gap-2 border-b border-border px-2.5">
@@ -23,19 +49,38 @@ function PickerBody({ placeholder }: { placeholder: string }) {
         <p className="px-3 py-3 text-[12px] text-muted-foreground">No category matches.</p>
       </Combobox.Empty>
       <Combobox.List className="max-h-[min(20rem,var(--available-height))] overflow-y-auto overscroll-contain p-1 scroll-py-1 data-empty:p-0">
-        {(category: CategoryType) => (
-          <Combobox.Item
-            key={category}
-            value={category}
-            className="grid cursor-default grid-cols-[1fr_auto] items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-muted-foreground outline-none select-none data-highlighted:bg-raised data-highlighted:text-foreground data-selected:text-foreground"
-          >
-            <CategoryLabel category={category} icon />
-            <Combobox.ItemIndicator>
-              <Check className="size-3.5 text-accent" strokeWidth={2} />
-            </Combobox.ItemIndicator>
-          </Combobox.Item>
+        {(group: Group) => (
+          <Combobox.Group key={group.value} items={group.items} className="pb-1 last:pb-0">
+            <Combobox.GroupLabel className="px-2 pt-2 pb-1 text-[11px] font-medium tracking-wide text-subtle uppercase">
+              {group.value}
+            </Combobox.GroupLabel>
+            <Combobox.Collection>
+              {(category: CategoryName) => (
+                <Combobox.Item
+                  key={category}
+                  value={category}
+                  className="grid cursor-default grid-cols-[1fr_auto] items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-muted-foreground outline-none select-none data-highlighted:bg-raised data-highlighted:text-foreground data-selected:text-foreground"
+                >
+                  <CategoryLabel category={category} icon />
+                  <Combobox.ItemIndicator>
+                    <Check className="size-3.5 text-accent" strokeWidth={2} />
+                  </Combobox.ItemIndicator>
+                </Combobox.Item>
+              )}
+            </Combobox.Collection>
+          </Combobox.Group>
         )}
       </Combobox.List>
+      {onNew && (
+        <button
+          type="button"
+          onClick={onNew}
+          className="flex w-full items-center gap-2 border-t border-border px-3.5 py-2 text-left text-[13px] text-muted-foreground outline-none hover:bg-raised hover:text-foreground focus-visible:bg-raised focus-visible:text-foreground"
+        >
+          <Plus className="size-3.5" strokeWidth={1.8} />
+          New category
+        </button>
+      )}
     </>
   );
 }
@@ -49,34 +94,65 @@ export function CategoryPicker({
   triggerLabel,
   children,
   align = 'start',
+  builtInOnly = false,
 }: {
-  value: CategoryType | null;
-  onSelect: (category: CategoryType) => void;
+  value: CategoryName | null;
+  onSelect: (category: CategoryName) => void;
   triggerClassName?: string;
   triggerLabel: string;
   children: React.ReactNode;
   align?: 'start' | 'end' | 'center';
+  /** Only built-ins a custom category can count like, and no "New category". */
+  builtInOnly?: boolean;
 }) {
+  const groups = useGroups(builtInOnly);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [making, setMaking] = useState(false);
   return (
-    <Combobox.Root
-      items={CATEGORIES}
-      value={value}
-      autoHighlight
-      onValueChange={(next) => {
-        if (typeof next === 'string' && next !== value) onSelect(next as CategoryType);
-      }}
-    >
-      <Combobox.Trigger aria-label={triggerLabel} className={triggerClassName}>
-        {children}
-      </Combobox.Trigger>
-      <Combobox.Portal>
-        <Combobox.Positioner align={align} sideOffset={6} className="z-50">
-          <Combobox.Popup aria-label="Choose a category" className={popupClass}>
-            <PickerBody placeholder="Find a category" />
-          </Combobox.Popup>
-        </Combobox.Positioner>
-      </Combobox.Portal>
-    </Combobox.Root>
+    <>
+      <Combobox.Root
+        items={groups}
+        value={value}
+        autoHighlight
+        open={open}
+        onOpenChange={setOpen}
+        inputValue={query}
+        onInputValueChange={setQuery}
+        onValueChange={(next) => {
+          if (typeof next === 'string' && next !== value) onSelect(next as CategoryName);
+        }}
+      >
+        <Combobox.Trigger aria-label={triggerLabel} className={triggerClassName}>
+          {children}
+        </Combobox.Trigger>
+        <Combobox.Portal>
+          <Combobox.Positioner align={align} sideOffset={6} className="z-50">
+            <Combobox.Popup aria-label="Choose a category" className={popupClass}>
+              <PickerBody
+                placeholder="Find a category"
+                onNew={
+                  builtInOnly
+                    ? undefined
+                    : () => {
+                        setOpen(false);
+                        setMaking(true);
+                      }
+                }
+              />
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>
+      {!builtInOnly && (
+        <CustomCategoryDialog
+          open={making}
+          onOpenChange={setMaking}
+          initialName={query}
+          onSaved={(made) => onSelect(made.name)}
+        />
+      )}
+    </>
   );
 }
 
@@ -87,17 +163,18 @@ export function CategoryMultiPicker({
   triggerClassName,
   children,
 }: {
-  value: CategoryType[];
-  onChange: (categories: CategoryType[]) => void;
+  value: CategoryName[];
+  onChange: (categories: CategoryName[]) => void;
   triggerClassName?: string;
   children: React.ReactNode;
 }) {
+  const groups = useGroups();
   return (
     <Combobox.Root
-      items={CATEGORIES}
+      items={groups}
       multiple
       value={value}
-      onValueChange={(next) => onChange((next as CategoryType[] | null) ?? [])}
+      onValueChange={(next) => onChange((next as CategoryName[] | null) ?? [])}
     >
       <Combobox.Trigger aria-label="Filter by category" className={cn(triggerClassName)}>
         {children}

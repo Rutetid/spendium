@@ -3,17 +3,17 @@ import { test } from 'node:test';
 import { parseTransactionPatch } from '../src/lib/transaction-patch';
 
 test('legacy { id, category } normalises to ids and clears the review flag', () => {
-  const r = parseTransactionPatch({ id: 't1', category: 'Food & Grocery' });
+  const r = parseTransactionPatch({ id: 't1', category: 'Food & Dining' });
   assert.deepEqual(r, {
     ok: true,
     ids: ['t1'],
     legacy: true,
-    update: { category: 'Food & Grocery', isClarificationNeeded: false, categorySource: 'you' },
+    update: { category: 'Food & Dining', isClarificationNeeded: false, categorySource: 'you' },
   });
 });
 
 test('bulk ids are de-duplicated', () => {
-  const r = parseTransactionPatch({ ids: ['a', 'b', 'a'], category: 'Transport' });
+  const r = parseTransactionPatch({ ids: ['a', 'b', 'a'], category: 'Transport & Fuel' });
   assert.ok(r.ok);
   assert.deepEqual(r.ids, ['a', 'b']);
   assert.equal(r.legacy, false);
@@ -30,7 +30,7 @@ test('an explicit flag wins over the category default (undo path)', () => {
 });
 
 test('an explicit category source wins over "you" (undo path)', () => {
-  const r = parseTransactionPatch({ ids: ['a'], category: 'Transport', categorySource: 'rule' });
+  const r = parseTransactionPatch({ ids: ['a'], category: 'Transport & Fuel', categorySource: 'rule' });
   assert.ok(r.ok);
   assert.equal(r.update.categorySource, 'rule');
 });
@@ -55,7 +55,7 @@ test('rejects: nothing to update, both id and ids, unknown category, unknown key
   for (const body of [
     { ids: ['a'] },
     { id: 'a', ids: ['b'], category: 'Other' },
-    { ids: ['a'], category: 'Groceries' },
+    { ids: ['a'], category: 'Food & Grocery' },
     { ids: ['a'], category: 'Other', userId: 'someone-else' },
     { ids: ['a'], tags: Array.from({ length: 13 }, (_, i) => `t${i}`) },
     { ids: [], category: 'Other' },

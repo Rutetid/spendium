@@ -1,5 +1,5 @@
 import type { Transaction } from '@/db/schema';
-import type { CategoryType } from './categories';
+import type { CategoryName } from './categories';
 
 /**
  * What a mutation actually changed, computed by comparing the store before
@@ -59,7 +59,7 @@ export function diffTransactions(
 export interface ChangeSummary {
   rows: number;
   /** Rows whose category moved, grouped by the category they moved to. */
-  movedTo: { category: CategoryType | null; count: number }[];
+  movedTo: { category: CategoryName | null; count: number }[];
   /** Rows only flagged / unflagged (category unchanged). */
   flagged: number;
   reviewed: number;
@@ -79,7 +79,7 @@ const fieldsChanged = ({ before, after }: RowChange) =>
   !sameTags(before.tags, after.tags);
 
 export function summarizeChanges(changes: readonly RowChange[]): ChangeSummary {
-  const moved = new Map<CategoryType | null, number>();
+  const moved = new Map<CategoryName | null, number>();
   let flagged = 0;
   let reviewed = 0;
   let annotated = 0;
@@ -117,7 +117,7 @@ export function summarizeChanges(changes: readonly RowChange[]): ChangeSummary {
 export interface FieldUndo {
   kind?: undefined;
   ids: string[];
-  category?: CategoryType;
+  category?: CategoryName;
   isClarificationNeeded: boolean;
   userNotes: string | null;
   tags: string[];

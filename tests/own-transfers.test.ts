@@ -58,14 +58,14 @@ test('four days apart, same account, different amount or same direction: no pair
 });
 
 test('money to a broker is never offered as a move between your own accounts', () => {
-  const groww = row({ accountId: 'sbi', type: 'debit', amount: 5000, date: '2026-12-03', category: 'Trading & Investments' });
+  const groww = row({ accountId: 'sbi', type: 'debit', amount: 5000, date: '2026-12-03', category: 'Investments' });
   const inn = row({ accountId: 'hdfc', type: 'credit', amount: 5000, date: '2026-12-03', category: 'Peer Transfers' });
   assert.deepEqual(findTransferPairs([groww, inn], ACCOUNTS), []);
   assert.deepEqual(suggestTransfers([groww, inn], ACCOUNTS), []);
 });
 
 test('the categoriser placed a row somewhere specific: suggest, never overwrite', () => {
-  const out = row({ accountId: 'sbi', type: 'debit', amount: 20000, date: '2026-12-04', category: 'Medical' });
+  const out = row({ accountId: 'sbi', type: 'debit', amount: 20000, date: '2026-12-04', category: 'Health & Fitness' });
   const inn = row({ accountId: 'hdfc', type: 'credit', amount: 20000, date: '2026-12-04' });
   assert.equal(findTransferPairs([out, inn], ACCOUNTS)[0].confident, false);
   // Peer Transfers and Other are not real opinions about a move to yourself.
@@ -90,7 +90,7 @@ test('linked, settled, small, charges and refunds are left alone', () => {
   assert.deepEqual(findTransferPairs(pairOf({ transferId: 't' }), ACCOUNTS), []);
   assert.deepEqual(findTransferPairs(pairOf({ settlementId: 's' }), ACCOUNTS), []);
   assert.deepEqual(findTransferPairs(pairOf({}, 50), ACCOUNTS), []);
-  assert.deepEqual(findTransferPairs(pairOf({ category: 'Bank Charges' }), ACCOUNTS), []);
+  assert.deepEqual(findTransferPairs(pairOf({ category: 'Fees & Charges' }), ACCOUNTS), []);
 });
 
 test('only pairs touching the new rows, when asked', () => {

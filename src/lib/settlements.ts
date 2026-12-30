@@ -10,14 +10,14 @@
  *
  * Pure; the client runs it over the store, so no endpoint is needed to read.
  */
-import type { CategoryType } from './categories';
+import type { CategoryName } from './categories';
 
 export interface SettleableRow {
   id: string;
   date: string;
   amount: number;
   type: 'debit' | 'credit';
-  category: CategoryType | null;
+  category: CategoryName | null;
   settlementId: string | null;
   /** Of a payment out, the part someone owes the user back. */
   owedAmount?: number | null;
@@ -168,9 +168,9 @@ const TOLERANCE = 1;
 const REPAY_DAYS = 90;
 
 /** Credits that are never money passed through you. */
-const NOT_A_COVER = new Set<CategoryType>(['Refund', 'Trading & Investments', 'Own Transfers']);
+const NOT_A_COVER = new Set<CategoryName>(['Refund', 'Investments', 'Own Transfers', 'Salary']);
 /** Debits nobody pays you back for. */
-const NOT_COVERED = new Set<CategoryType>(['Trading & Investments', 'Bank Charges', 'Peer Transfers', 'Own Transfers']);
+const NOT_COVERED = new Set<CategoryName>(['Investments', 'Fees & Charges', 'EMI & Loans', 'Peer Transfers', 'Own Transfers']);
 
 const dayOf = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
 

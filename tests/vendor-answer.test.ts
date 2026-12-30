@@ -59,7 +59,7 @@ test('hand-set, settled and transfer rows are left alone', () => {
 });
 
 test('a second, different answer in the same direction marks the vendor as varying', () => {
-  const earlier = row({ category: 'Income', categorySource: 'you', isClarificationNeeded: false });
+  const earlier = row({ category: 'Salary', categorySource: 'you', isClarificationNeeded: false });
   const edited = row();
   const untouched = row();
   const plan = planVendorAnswer([earlier, edited, untouched], [], {
@@ -79,7 +79,7 @@ test('a second, different answer in the same direction marks the vendor as varyi
 
 test('an existing rule for that direction that disagrees switches to ask, not overwrite', () => {
   const edited = row();
-  const plan = planVendorAnswer([edited], [rule({ category: 'Income' })], {
+  const plan = planVendorAnswer([edited], [rule({ category: 'Salary' })], {
     pattern: 'singhj',
     direction: 'credit',
     category: 'Peer Transfers',
@@ -93,9 +93,9 @@ test('an existing rule for that direction that disagrees switches to ask, not ov
 });
 
 test('"change all" overrides: every row in the direction, hand-set ones too, one category', () => {
-  const earlier = row({ category: 'Income', categorySource: 'you', isClarificationNeeded: false });
+  const earlier = row({ category: 'Salary', categorySource: 'you', isClarificationNeeded: false });
   const edited = row();
-  const plan = planVendorAnswer([earlier, edited], [rule({ category: 'Income', mode: 'ask' })], {
+  const plan = planVendorAnswer([earlier, edited], [rule({ category: 'Salary', mode: 'ask' })], {
     pattern: 'singhj',
     direction: 'credit',
     category: 'Peer Transfers',
@@ -115,13 +115,13 @@ test('a both-ways rule is split, not treated as a conflict', () => {
   const plan = planVendorAnswer([credit], [rule({ direction: 'any' })], {
     pattern: 'singhj',
     direction: 'credit',
-    category: 'Income',
+    category: 'Salary',
     rowIds: [credit.id],
   });
   assert.equal(plan.varies, false);
   assert.deepEqual(plan.ruleOps, [
     { kind: 'update', id: 'rule1', set: { direction: 'debit' } },
-    { kind: 'insert', vendorPattern: 'singhj', direction: 'credit', category: 'Income', mode: 'categorize' },
+    { kind: 'insert', vendorPattern: 'singhj', direction: 'credit', category: 'Salary', mode: 'categorize' },
   ]);
   assert.deepEqual(plan.ruleIds, [credit.id]);
 });

@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import { parseRuleRequest, parseRuleUpdate, rowsMatchingPattern } from '../src/lib/rule-request';
 
 test('parseRuleRequest: normalises the pattern like the matcher does', () => {
-  assert.deepEqual(parseRuleRequest({ vendorPattern: '  Kanishka S. ', category: 'Food & Grocery' }), {
+  assert.deepEqual(parseRuleRequest({ vendorPattern: '  Kanishka S. ', category: 'Food & Dining' }), {
     ok: true,
     vendorPattern: 'kanishkas',
-    category: 'Food & Grocery',
+    category: 'Food & Dining',
     direction: 'any',
     mode: undefined,
     rowIds: [],
@@ -31,7 +31,7 @@ test('parseRuleRequest: the rows asked about, pinned, change-all scope', () => {
 });
 
 test('parseRuleRequest: direction and ask mode', () => {
-  const parsed = parseRuleRequest({ vendorPattern: 'Dad Kumar', category: 'Income', direction: 'credit', mode: 'ask' });
+  const parsed = parseRuleRequest({ vendorPattern: 'Dad Kumar', category: 'Salary', direction: 'credit', mode: 'ask' });
   assert.equal(parsed.ok && parsed.direction, 'credit');
   assert.equal(parsed.ok && parsed.mode, 'ask');
   assert.equal(parseRuleRequest({ vendorPattern: 'Zomato', category: 'Other', direction: 'up' }).ok, false);
@@ -63,9 +63,9 @@ test('rowsMatchingPattern: a direction keeps only money moving that way', () => 
 });
 
 test('parseRuleUpdate: category, direction or mode; nothing else', () => {
-  assert.deepEqual(parseRuleUpdate({ category: 'Transport' }), { ok: true, category: 'Transport' });
+  assert.deepEqual(parseRuleUpdate({ category: 'Transport & Fuel' }), { ok: true, category: 'Transport & Fuel' });
   assert.deepEqual(parseRuleUpdate({ mode: 'ask' }), { ok: true, mode: 'ask' });
   assert.equal(parseRuleUpdate({ category: 'Unknown' }).ok, false);
-  assert.equal(parseRuleUpdate({ category: 'Transport', vendorPattern: 'x' }).ok, false);
+  assert.equal(parseRuleUpdate({ category: 'Transport & Fuel', vendorPattern: 'x' }).ok, false);
   assert.equal(parseRuleUpdate({}).ok, false);
 });

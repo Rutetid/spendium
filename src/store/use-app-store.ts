@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Rule, Transaction } from '@/db/schema';
 import type { AccountSummary } from '@/lib/accounts';
+import { setCustomCategories as setCategoryLookups, type CustomCategory } from '@/lib/categories';
 
 /** A row taken out of the store, with where it was. */
 export interface RemovedRow {
@@ -16,7 +17,15 @@ interface AppState {
   /** True once the server rows have been written in (StoreHydrator). Lets
    * screens show skeletons instead of a misleading empty state on first paint. */
   hydrated: boolean;
-  hydrate: (transactions: Transaction[], rules: Rule[], accounts: AccountSummary[]) => void;
+  /** Categories the user made, oldest first. */
+  customCategories: CustomCategory[];
+  setCustomCategories: (list: CustomCategory[]) => void;
+  hydrate: (
+    transactions: Transaction[],
+    rules: Rule[],
+    accounts: AccountSummary[],
+    customCategories: CustomCategory[],
+  ) => void;
   /** Insert or replace by id (an upload may create or update one). */
   upsertAccount: (account: AccountSummary) => void;
   /** An account and its rows leave the store (deleted). */
@@ -49,7 +58,17 @@ export const useAppStore = create<AppState>()((set) => ({
   rules: [],
   accounts: [],
   hydrated: false,
-  hydrate: (transactions, rules, accounts) => set({ transactions, rules, accounts, hydrated: true }),
+  customCategories: [],
+  // The color/base lookups in lib/categories read the same list; set them first
+  // so the render this triggers already sees the new names.
+  setCustomCategories: (customCategories) => {
+    setCategoryLookups(customCategories);
+    set({ customCategories });
+  },
+  hydrate: (transactions, rules, accounts, customCategories) => {
+    setCategoryLookups(customCategories);
+    set({ transactions, rules, accounts, customCategories, hydrated: true });
+  },
   upsertAccount: (account) =>
     set((state) => ({
       accounts: state.accounts.some((a) => a.id === account.id)
@@ -125,5 +144,8 @@ export const useAppStore = create<AppState>()((set) => ({
     })),
   removeRule: (id) =>
     set((state) => ({ rules: state.rules.filter((rule) => rule.id !== id) })),
-  reset: () => set({ transactions: [], rules: [], accounts: [] }),
+  reset: () => {
+    setCategoryLookups([]);
+    set({ transactions: [], rules: [], accounts: [], customCategories: [] });
+  },
 }));

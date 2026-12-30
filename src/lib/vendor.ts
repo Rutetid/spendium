@@ -102,9 +102,11 @@ const BANK_EVENTS: [RegExp, (m: RegExpMatchArray, text: string) => BankEvent][] 
   [
     /^TAX FOR TD/i,
     (_, text) =>
+      // Maturity pays principal and interest together, so "interest" alone
+      // would mislabel a large credit.
       /CLOSURE/i.test(text)
         ? { label: 'Fixed deposit closed', key: 'taxfortd' }
-        : { label: 'Fixed deposit interest', key: 'taxfortd' },
+        : { label: 'Fixed deposit', key: 'taxfortd' },
   ],
   [/\bATM\s*WDL\b/i, () => ({ label: 'ATM withdrawal', key: 'atmwdl' })],
   // BRANCH : X/MERCHNT:00359443 INDRAPRASTHA CANCERSO NORTH D IN POS TXNSEQ NO …

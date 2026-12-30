@@ -37,7 +37,7 @@ test('prettyVendor falls back to the raw text when the name segment has no lette
 const BANK_CASES: [string, string][] = [
   ['123456789012345:Int.Pd:16-09-2026 to 15-12-2026', 'Interest paid'],
   ['CREDIT INTEREST', 'Interest credited'],
-  ['TAX FOR TD00000000001111 /INT FOR', 'Fixed deposit interest'],
+  ['TAX FOR TD00000000001111 /INT FOR', 'Fixed deposit'],
   [
     'TAX FOR TD00000000002222 /INT FOR TD00000000033333/RIP0000000004 08 2025/ASHA VERMA/TRANSFER FROM1234567890TDR 0001234CLOSURE ON 15/10/2026/BRANCH : MG ROAD',
     'Fixed deposit closed',

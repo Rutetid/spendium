@@ -10,7 +10,7 @@ import { Money } from '@/components/money';
 import { Checkbox } from '@/components/ui/checkbox';
 import { setCategoryFromRow } from '@/hooks/use-rules';
 import { settle, useTransactionEdits } from '@/hooks/use-transaction-edits';
-import type { CategoryType } from '@/lib/categories';
+import type { CategoryName } from '@/lib/categories';
 import { dateFilteredRows, matchedRulesFor } from '@/lib/dashboard';
 import { countLabel, deleteWithUndo } from '@/lib/delete-with-undo';
 import { outstandingOwed } from '@/lib/settlements';
@@ -308,7 +308,7 @@ function CategoryCell({ row }: { row: TableRow }) {
   const [busy, setBusy] = useState(false);
   const unknown = row.category === null || row.category === 'Unknown';
   // One fix sorts the vendor (see setCategoryFromRow); the toast offers "Just this one".
-  const onSelect = (category: CategoryType) => {
+  const onSelect = (category: CategoryName) => {
     if (busy) return;
     setBusy(true);
     void setCategoryFromRow(row, category).finally(() => setBusy(false));

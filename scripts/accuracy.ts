@@ -5,7 +5,7 @@ import { matchRules } from '../src/lib/match-rules';
 import { categorizeTransactions, buildPrompt, type LlmPayloadRow } from '../src/lib/llm-categorize';
 import { normalizeMatchKey } from '../src/lib/parse-statement';
 import type { ParsedTransaction } from '../src/lib/parse-statement';
-import { CATEGORIES, type CategoryType } from '../src/lib/categories';
+import { CATEGORIES, type CategoryName } from '../src/lib/categories';
 import { hasLlmProviders } from '../src/lib/llm-provider';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -15,7 +15,7 @@ type GtRow = {
   amount: number;
   type: 'debit' | 'credit';
   date?: string;
-  category: CategoryType;
+  category: CategoryName;
   holdout?: boolean;
   knowableFromText?: boolean;
 };
@@ -50,10 +50,10 @@ function isKnowableDefault(particulars: string): boolean {
   return true;
 }
 
-type EvalPred = { category: CategoryType | null; confidence: 'high' | 'medium' | 'low' | 'none' };
+type EvalPred = { category: CategoryName | null; confidence: 'high' | 'medium' | 'low' | 'none' };
 
 function buildConfusion(
-  preds: Array<{ category: CategoryType | null | 'null'; confidence?: Conf }>,
+  preds: Array<{ category: CategoryName | null | 'null'; confidence?: Conf }>,
   truth: GtRow[],
   labels: string[],
 ): number[][] {
@@ -168,7 +168,7 @@ async function main() {
     console.log(`Confidence counts (from this run): high=${confCounts.high} medium=${confCounts.medium} low=${confCounts.low}`);
     const labels = [...CATEGORIES, 'Unknown', 'null'];
     const matrix = buildConfusion(
-      merged.map((m) => ({ category: (m.category ?? 'null') as CategoryType | 'null', confidence: m.confidence })),
+      merged.map((m) => ({ category: (m.category ?? 'null') as CategoryName | 'null', confidence: m.confidence })),
       raw,
       labels,
     );
@@ -201,7 +201,7 @@ async function main() {
 }
 
 type Conf = 'high' | 'medium' | 'low' | 'none-rule-unknown';
-type MergedItem = { category: CategoryType | null; confidence: Conf };
+type MergedItem = { category: CategoryName | null; confidence: Conf };
 
 async function categorizeWithConf(
   afterRules: ReturnType<typeof matchRules>,
@@ -247,7 +247,7 @@ async function categorizeWithConf(
     } else if (r.confidence === 'medium') {
       // apply peer evidence same as merge logic
       const txn = afterRules[i];
-      let cat: CategoryType = r.category;
+      let cat: CategoryName = r.category;
       if (cat === 'Peer Transfers' && !peerEvidenceOkForReport(txn)) {
         cat = 'Unknown';
       }
@@ -256,7 +256,7 @@ async function categorizeWithConf(
       else confCounts.medium++;
     } else {
       const txn = afterRules[i];
-      let cat: CategoryType = r.category;
+      let cat: CategoryName = r.category;
       if (cat === 'Peer Transfers' && !peerEvidenceOkForReport(txn)) {
         cat = 'Unknown';
         confCounts.low++;

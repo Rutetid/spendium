@@ -13,7 +13,7 @@
  * Pure; the upload route links confident pairs, the Review screen offers
  * the rest.
  */
-import type { CategoryType } from './categories';
+import type { CategoryName } from './categories';
 
 export interface TransferRow {
   id: string;
@@ -21,7 +21,7 @@ export interface TransferRow {
   date: string;
   amount: number;
   type: 'debit' | 'credit';
-  category: CategoryType | null;
+  category: CategoryName | null;
   particulars: string;
   transferId: string | null;
   settlementId: string | null;
@@ -45,12 +45,12 @@ export const TRANSFER_WINDOW_DAYS = 3;
 export const MIN_TRANSFER_AMOUNT = 100;
 
 /** Categories a confident pair may overwrite: the categoriser had no real opinion. */
-const OVERWRITABLE = new Set<CategoryType | null>([null, 'Unknown', 'Other', 'Peer Transfers', 'Own Transfers']);
+const OVERWRITABLE = new Set<CategoryName | null>([null, 'Unknown', 'Other', 'Peer Transfers', 'Own Transfers']);
 /**
- * Never a move between your own bank accounts. Trading & Investments goes to
- * a broker (Groww, Zerodha), which isn't an account Spendium has statements for.
+ * Never a move between your own bank accounts. Investments go to a broker
+ * (Groww, Zerodha), which isn't an account Spendium has statements for.
  */
-const NEVER = new Set<CategoryType | null>(['Bank Charges', 'Refund', 'Trading & Investments']);
+const NEVER = new Set<CategoryName | null>(['Fees & Charges', 'Refund', 'Investments', 'Salary']);
 
 const SELF_RE = /\b(?:self|own\s*a\/?c|own\s*account|to\s*self|from\s*self)\b/i;
 const DAY = 86_400_000;

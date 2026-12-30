@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Database } from '@/db';
 import { rules, transactions, type Rule, type Transaction } from '@/db/schema';
-import type { CategoryType } from './categories';
+import type { CategoryName } from './categories';
 import { planVendorAnswer, type VendorAnswer } from './vendor-answer';
 
 type Executor = Pick<Database, 'select' | 'update' | 'insert'>;
@@ -12,7 +12,7 @@ export type RuleUndo =
   | {
       kind: 'restore';
       id: string;
-      set: { category: CategoryType; direction: Rule['direction']; mode: Rule['mode']; alternates: CategoryType[] };
+      set: { category: CategoryName; direction: Rule['direction']; mode: Rule['mode']; alternates: CategoryName[] };
     };
 
 export interface VendorAnswerResult {
@@ -88,7 +88,7 @@ export async function runVendorAnswer(
           category: before.category,
           direction: before.direction,
           mode: before.mode,
-          alternates: before.alternates as CategoryType[],
+          alternates: before.alternates as CategoryName[],
         },
       });
     }

@@ -2,7 +2,7 @@
 
 import { useMutation } from '@tanstack/react-query';
 import type { Rule, Transaction } from '@/db/schema';
-import type { CategoryType } from '@/lib/categories';
+import type { CategoryName } from '@/lib/categories';
 import { diffTransactions, undoRequests, type RowChange } from '@/lib/change-diff';
 import { MIN_PATTERN_LENGTH } from '@/lib/rule-request';
 import { prettyVendor, vendorMatchKey } from '@/lib/vendor';
@@ -33,7 +33,7 @@ export interface RuleWrite {
 /** One answer about a vendor, in one direction (see lib/vendor-answer). */
 export interface VendorAnswerVars {
   vendorPattern: string;
-  category: CategoryType;
+  category: CategoryName;
   direction: 'debit' | 'credit';
   rowIds: string[];
   pin?: boolean;
@@ -110,7 +110,7 @@ export async function undoRuleWrite(write: RuleWrite) {
 /** Change a rule's category (settles a conflict) and re-apply it. */
 export function useUpdateRule() {
   return useMutation({
-    mutationFn: async (vars: { id: string; category: CategoryType }): Promise<RuleWrite> => {
+    mutationFn: async (vars: { id: string; category: CategoryName }): Promise<RuleWrite> => {
       const data = await send(`/api/rules/${vars.id}`, 'PATCH', { category: vars.category });
       return { action: 'update', ...data, changes: withChanges(data) };
     },
@@ -155,7 +155,7 @@ const plural = (n: number) => `${n} ${n === 1 ? 'payment' : 'payments'}`;
  */
 export async function setCategoryFromRow(
   row: Pick<Transaction, 'id' | 'particulars' | 'type'>,
-  category: CategoryType,
+  category: CategoryName,
 ): Promise<void> {
   const vendor = prettyVendor(row.particulars);
   const vendorPattern = vendorMatchKey(row.particulars);
