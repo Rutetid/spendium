@@ -11,6 +11,7 @@ import { ArrowRight } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
+  type Bucket,
   bucketOf,
   comparisonWindows,
   computeKpis,
@@ -56,15 +57,35 @@ export function KpiRow() {
   }, [transactions, counted, dateMode, customRange, monthFilter]);
   const spentChange = prevSpent === null ? null : percentChange(k.spent, prevSpent);
 
+  // Clicking a figure opens the rows behind it in Transactions.
+  const router = useRouter();
+  const pinIds = useTableStore((s) => s.pinIds);
+  const openBuckets = (buckets: Bucket[], label: string) => () => {
+    pinIds(rows.filter((row) => buckets.includes(bucketOf(row))).map((row) => row.id), label);
+    router.push('/dashboard/transactions');
+  };
+
   return (
     <section aria-label="Totals for this period" className="mb-6">
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border lg:grid-cols-4">
-        <Kpi label="Income" value={k.income}>
+        <Kpi
+          label="Income"
+          value={k.income}
+          onOpen={k.incomeCount > 0 ? openBuckets(['income'], 'counted as income') : undefined}
+        >
           {k.incomeCount > 0
             ? plural(k.incomeCount, 'credit')
             : 'None marked yet'}
         </Kpi>
-        <Kpi label="Spent" value={k.spent}>
+        <Kpi
+          label="Spent"
+          value={k.spent}
+          onOpen={
+            k.spentCount + k.refundCount > 0
+              ? openBuckets(['spent', 'refund'], 'behind Spent, refunds included')
+              : undefined
+          }
+        >
           {spentChange !== null ? (
             <Change pct={spentChange} />
           ) : k.refunds > 0 ? (
@@ -73,7 +94,13 @@ export function KpiRow() {
             plural(k.spentCount, 'payment')
           )}
         </Kpi>
-        <Kpi label="Invested (net)" value={k.invested}>
+        <Kpi
+          label="Invested (net)"
+          value={k.invested}
+          onOpen={
+            k.investedCount > 0 ? openBuckets(['invested'], 'into or out of investments') : undefined
+          }
+        >
           {k.investedCount > 0 ? (
             <>
               {compact(k.investedOut)} in · {compact(k.investedIn)} out
@@ -106,16 +133,27 @@ export function KpiRow() {
 function Kpi({
   label,
   value,
+  onOpen,
   children,
 }: {
   label: string;
   value: number;
+  /** When set, the card is a button that opens its rows. */
+  onOpen?: () => void;
   children: ReactNode;
 }) {
   const { ref, whole, paise } = useLiveNumber(value);
-  return (
-    <div className="bg-surface px-4 py-4 lg:px-5 lg:py-5">
-      <p className="text-[13px] text-muted-foreground">{label}</p>
+  const body = (
+    <>
+      <p className="flex items-center gap-1 text-[13px] text-muted-foreground">
+        {label}
+        {onOpen && (
+          <ArrowRight
+            aria-hidden
+            className="size-3 -translate-x-0.5 opacity-0 transition-[opacity,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100"
+          />
+        )}
+      </p>
       <p
         ref={ref}
         className="figure mt-1.5 text-[26px] leading-none lg:text-[32px]"
@@ -127,7 +165,19 @@ function Kpi({
       <p className="mt-2.5 truncate text-[12px] text-muted-foreground tabular-nums">
         {children}
       </p>
-    </div>
+    </>
+  );
+  const box = 'bg-surface px-4 py-4 lg:px-5 lg:py-5';
+  if (!onOpen) return <div className={box}>{body}</div>;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      title={`See the ${label.toLowerCase()} transactions`}
+      className={`${box} group block w-full text-left outline-none transition-colors duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:bg-raised focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`}
+    >
+      {body}
+    </button>
   );
 }
 

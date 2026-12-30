@@ -8,6 +8,7 @@ import { DESKTOP_QUERY, useMediaQuery, useMounted } from '@/hooks/use-media-quer
 import { useReviewQuestions } from '@/hooks/use-review-questions';
 import { useChatStore } from '@/store/use-chat-store';
 import { useDashboardStore } from '@/store/use-dashboard-store';
+import { useTableStore } from '@/store/use-table-store';
 import { AppRail } from './app-rail';
 import { CopilotPanel } from './copilot-panel';
 import { MobileTabs } from './mobile-tabs';
@@ -31,7 +32,12 @@ export function AppShell({
   const persistedDockOpen = useDashboardStore((s) => s.copilotOpen);
   const setCopilotOpen = useDashboardStore((s) => s.setCopilotOpen);
   // Persisted state is only trusted after mount (no hydration mismatch).
-  const dockOpen = mounted ? persistedDockOpen : true;
+  const copilotDockOpen = mounted ? persistedDockOpen : true;
+  // An open transaction also lives in the dock (its own tab), so it opens
+  // the dock while it's showing even if the copilot was put away.
+  const transactionOpen = useTableStore((s) => s.expandedId !== null) && isDesktop;
+  const dockOpen = copilotDockOpen || transactionOpen;
+  const setExpanded = useTableStore((s) => s.setExpanded);
   // The mobile sheet belongs to the route it was opened on: navigating
   // (e.g. "View in Transactions") closes it with no extra effect.
   const pathname = usePathname();
@@ -88,7 +94,10 @@ export function AppShell({
         isDesktop={isDesktop}
         dockOpen={dockOpen}
         sheetOpen={sheetOpen}
-        onCloseDock={() => setCopilotOpen(false)}
+        onCloseDock={() => {
+          setCopilotOpen(false);
+          setExpanded(null);
+        }}
         onCloseSheet={() => setSheetOpen(false)}
       />
       <MobileTabs reviewCount={reviewCount} onOpenCopilot={openCopilot} />

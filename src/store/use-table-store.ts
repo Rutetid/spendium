@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { EMPTY_FILTERS, type TableFilters, type TableSort } from '@/lib/table-filters';
+import { useSidePanelStore } from './use-side-panel-store';
 
 /** Transactions-screen UI state: filters, sort, selection and the one
  * expanded row. Not persisted. Filters survive route changes within a
@@ -43,5 +44,9 @@ export const useTableStore = create<TableState>()((set) => ({
     }),
   setSelected: (ids) => set({ selected: new Set(ids) }),
   clearSelected: () => set({ selected: new Set() }),
-  setExpanded: (expandedId) => set({ expandedId }),
+  setExpanded: (expandedId) => {
+    // Opening a row brings its tab forward in the side panel.
+    if (expandedId) useSidePanelStore.getState().setTab('transaction');
+    set({ expandedId });
+  },
 }));

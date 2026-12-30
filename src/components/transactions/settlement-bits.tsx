@@ -1,7 +1,7 @@
 'use client';
 
 import { Handshake, Hourglass } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,15 +48,51 @@ export function SettleStatusChip({ row }: { row: Pick<Transaction, 'settlementId
 
 const half = (n: number) => Math.round((n / 2) * 100) / 100;
 
+/** One-line status in the expanded row: icon, sentence, quiet inline actions. */
+export function StatusStrip({ icon, children, actions }: { icon: ReactNode; children: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-background/50 px-2.5 py-1.5 text-[12.5px]">
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="shrink-0 text-muted-foreground">{icon}</span>
+        <span className="min-w-0">{children}</span>
+      </span>
+      {actions && <span className="ml-auto flex items-center gap-3">{actions}</span>}
+    </div>
+  );
+}
+
+export function StripAction({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="rounded-sm text-[12px] text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:underline"
+    >
+      {children}
+    </button>
+  );
+}
+
 /**
  * In the expanded row of a payment out: "someone owes me for this". You paid
  * ₹1,000 for two; mark ₹500 (or all of it) as owed and only your share counts
  * as spending. Their repayment, when it arrives, is offered in Review.
  */
-export function OwedDetail({ txn }: { txn: Transaction }) {
+export function OwedDetail({
+  txn,
+  open,
+  onOpenChange: setOpen,
+  onLinkRepayment,
+}: {
+  txn: Transaction;
+  /** The amount form; the button that opens it lives in the row's action bar. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Opens the row's "paid back by" picker. */
+  onLinkRepayment?: () => void;
+}) {
   const transactions = useAppStore((s) => s.transactions);
   const edit = useTransactionEdits();
-  const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState('');
   const left = useMemo(() => outstandingOwed(transactions).get(txn.id) ?? 0, [transactions, txn.id]);
   if (txn.type !== 'debit') return null;
@@ -79,48 +115,38 @@ export function OwedDetail({ txn }: { txn: Transaction }) {
   if (owed > 0 && !open) {
     const back = Math.round((owed - left) * 100) / 100;
     return (
-      <div className="space-y-1.5">
-        <p className="text-[12px] text-muted-foreground">Owed to you</p>
-        <p className="text-[13px]">
-          {formatInr(owed)} of {formatInr(txn.amount)}.{' '}
-          <span className="text-muted-foreground">
-            {left <= 0
-              ? 'All of it has come back.'
-              : back > 0
-                ? `${formatInr(back)} back so far, ${formatInr(left)} still to come.`
-                : 'Not paid back yet. When it comes in, Review will ask to link it.'}
-          </span>
-        </p>
-        <div className="flex flex-wrap gap-2 pt-1">
-          <Button variant="outline" size="sm" className="border-border bg-surface" onClick={() => setOpen(true)}>
-            Change amount
-          </Button>
-          {!txn.settlementId && (
-            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => save(null)}>
-              Not owed anymore
-            </Button>
-          )}
-        </div>
-      </div>
+      <StatusStrip
+        icon={<Hourglass className="size-3.5" strokeWidth={1.8} />}
+        actions={
+          <>
+            {left > 0 && !txn.settlementId && onLinkRepayment && (
+              <StripAction onClick={onLinkRepayment}>Mark paid back</StripAction>
+            )}
+            <StripAction onClick={() => setOpen(true)}>Change</StripAction>
+            {!txn.settlementId && <StripAction onClick={() => save(null)}>Not owed</StripAction>}
+          </>
+        }
+      >
+        <span className="font-medium tabular-nums">{formatInr(owed)}</span> of {formatInr(txn.amount)} owed to you
+        <span className="text-muted-foreground">
+          {' · '}
+          {left <= 0
+            ? 'all of it came back'
+            : back > 0
+              ? `${formatInr(back)} back, ${formatInr(left)} to come`
+              : 'not paid back yet'}
+        </span>
+      </StatusStrip>
     );
   }
 
-  if (!open) {
-    return (
-      <div>
-        <Button variant="outline" size="sm" className="border-border bg-surface" onClick={() => setOpen(true)}>
-          <Hourglass className="size-3.5" strokeWidth={1.8} />
-          Someone owes me for this
-        </Button>
-      </div>
-    );
-  }
+  if (!open) return null;
 
   return (
-    <div className="space-y-2">
-      <p className="text-[12px] text-muted-foreground">
-        How much of {formatInr(txn.amount)} will you get back? It stays out of your spending, marked Unsettled until
-        it comes in.
+    <div className="space-y-2 rounded-md border border-border bg-background/50 p-2.5">
+      <p className="text-[12.5px]">
+        How much of {formatInr(txn.amount)} will you get back?{' '}
+        <span className="text-muted-foreground">Only your share counts as spending.</span>
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" className="border-border bg-surface" onClick={() => save(txn.amount)}>
@@ -195,36 +221,30 @@ export function SettlementDetail({ txn }: { txn: Transaction }) {
   const id = txn.settlementId;
 
   return (
-    <div className="space-y-1.5">
-      <p className="text-[12px] text-muted-foreground">Settlement</p>
-      <p className="text-[13px]">
-        {formatInr(credits)} in, {formatInr(debits)} out across {group.length} payments.{' '}
-        <span className="text-muted-foreground">
-          {outcome.length === 0 ? 'They cancel out.' : outcome.join(' ')}
-        </span>
-      </p>
-      <div className="flex flex-wrap gap-2 pt-1">
-        {group.length > 2 && sameSide > 1 && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="border-border bg-surface"
-            onClick={() =>
-              settle({ kind: 'update', settlementId: id, removeIds: [txn.id] }, 'Taken out of the settlement')
-            }
-          >
-            Take this one out
-          </Button>
-        )}
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-muted-foreground"
-          onClick={() => settle({ kind: 'dissolve', settlementId: id }, 'Settlement undone')}
-        >
-          Unsettle all {group.length}
-        </Button>
-      </div>
-    </div>
+    <StatusStrip
+      icon={<Handshake className="size-3.5" strokeWidth={1.8} />}
+      actions={
+        <>
+          {group.length > 2 && sameSide > 1 && (
+            <StripAction
+              onClick={() =>
+                settle({ kind: 'update', settlementId: id, removeIds: [txn.id] }, 'Taken out of the settlement')
+              }
+            >
+              Take this one out
+            </StripAction>
+          )}
+          <StripAction onClick={() => settle({ kind: 'dissolve', settlementId: id }, 'Settlement undone')}>
+            Unsettle {group.length === 2 ? 'both' : `all ${group.length}`}
+          </StripAction>
+        </>
+      }
+    >
+      Settled: {formatInr(credits)} in, {formatInr(debits)} out across {group.length} payments
+      <span className="text-muted-foreground">
+        {' · '}
+        {outcome.length === 0 ? 'they cancel out' : outcome.join(' ')}
+      </span>
+    </StatusStrip>
   );
 }

@@ -1,12 +1,14 @@
 'use client';
 
-import { PanelRightClose, SquarePen, X } from 'lucide-react';
+import { MessageSquareText, PanelRightClose, ReceiptText, SquarePen, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { cn } from 'cn';
 import { ChatPanel } from '@/components/chat-panel';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useChatStore } from '@/store/use-chat-store';
+import { useSidePanelStore } from '@/store/use-side-panel-store';
+import { useTableStore } from '@/store/use-table-store';
 
 export const DOCK_WIDTH = 380;
 
@@ -35,6 +37,11 @@ export function CopilotPanel({
   onCloseSheet: () => void;
 }) {
   const visible = isDesktop ? dockOpen : sheetOpen;
+  // Desktop only: with a transaction open, the dock has two tabs.
+  const hasTransaction = useTableStore((s) => s.expandedId !== null) && isDesktop;
+  const tab = useSidePanelStore((s) => s.tab);
+  const showTransaction = hasTransaction && tab === 'transaction';
+  const setSlot = useSidePanelStore((s) => s.setSlot);
 
   // Sheet: Escape closes, and the page behind doesn't scroll.
   useEffect(() => {
@@ -84,32 +91,88 @@ export function CopilotPanel({
           <span className="h-1 w-9 rounded-full bg-border-strong" />
         </div>
 
-        <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-4 lg:h-16">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-[14px] font-medium leading-tight">Copilot</h2>
-            <p className="truncate text-[12px] text-muted-foreground">
-              Ask about your spending, or correct a category
-            </p>
-          </div>
-          <NewChatButton />
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Close copilot"
-            onClick={isDesktop ? onCloseDock : onCloseSheet}
-            className="text-muted-foreground"
-          >
-            {isDesktop ? (
-              <PanelRightClose strokeWidth={1.6} />
-            ) : (
-              <X strokeWidth={1.6} />
-            )}
-          </Button>
-        </header>
+        {hasTransaction ? (
+          <PanelTabs onClose={onCloseDock} />
+        ) : (
+          <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-4 lg:h-16">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[14px] font-medium leading-tight">Copilot</h2>
+              <p className="truncate text-[12px] text-muted-foreground">
+                Ask about your spending, or correct a category
+              </p>
+            </div>
+            <NewChatButton />
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Close copilot"
+              onClick={isDesktop ? onCloseDock : onCloseSheet}
+              className="text-muted-foreground"
+            >
+              {isDesktop ? <PanelRightClose strokeWidth={1.6} /> : <X strokeWidth={1.6} />}
+            </Button>
+          </header>
+        )}
 
-        <ChatPanel className="flex-1" />
+        {/* The ledger portals the open transaction in here (desktop). The
+            chat stays mounted underneath so its thread and draft survive. */}
+        <div ref={setSlot} className={cn('min-h-0 flex-1 flex-col', showTransaction ? 'flex' : 'hidden')} />
+        <ChatPanel className={cn('flex-1', showTransaction && 'hidden')} />
       </aside>
     </>
+  );
+}
+
+/** Transaction | Copilot: one panel, two things, never stacked. */
+function PanelTabs({ onClose }: { onClose: () => void }) {
+  const tab = useSidePanelStore((s) => s.tab);
+  const setTab = useSidePanelStore((s) => s.setTab);
+  const label = useSidePanelStore((s) => s.label);
+  const closeTransaction = useTableStore((s) => s.setExpanded);
+  const tabClass = (active: boolean) =>
+    cn(
+      'pressable inline-flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-3.5 [&_svg]:shrink-0',
+      active ? 'bg-raised text-foreground' : 'text-muted-foreground hover:bg-raised/60 hover:text-foreground',
+    );
+  return (
+    <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3 lg:h-16">
+      <div role="tablist" aria-label="Side panel" className="flex min-w-0 flex-1 items-center gap-1">
+        <span className={cn(tabClass(tab === 'transaction'), 'max-w-[190px] pr-1')}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'transaction'}
+            onClick={() => setTab('transaction')}
+            className="inline-flex min-w-0 items-center gap-1.5 outline-none"
+          >
+            <ReceiptText strokeWidth={1.6} />
+            <span className="truncate">{label ?? 'Transaction'}</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Close transaction"
+            onClick={() => closeTransaction(null)}
+            className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:bg-border-strong hover:text-foreground"
+          >
+            <X className="size-3" strokeWidth={2} />
+          </button>
+        </span>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'copilot'}
+          onClick={() => setTab('copilot')}
+          className={tabClass(tab === 'copilot')}
+        >
+          <MessageSquareText strokeWidth={1.6} />
+          Copilot
+        </button>
+      </div>
+      {tab === 'copilot' && <NewChatButton />}
+      <Button variant="ghost" size="icon-sm" aria-label="Close panel" onClick={onClose} className="text-muted-foreground">
+        <PanelRightClose strokeWidth={1.6} />
+      </Button>
+    </header>
   );
 }
 

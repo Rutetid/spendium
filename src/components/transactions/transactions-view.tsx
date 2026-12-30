@@ -27,7 +27,7 @@ import { useAppStore } from '@/store/use-app-store';
 import { effectiveDateRange, useDashboardStore, useScopedTransactions } from '@/store/use-dashboard-store';
 import { useTableStore } from '@/store/use-table-store';
 import { ConfirmDelete } from './confirm-delete';
-import { RowDetail } from './row-detail';
+import { TransactionDrawer } from './row-detail';
 import { SettledChip, SettleStatusChip, UnsettledChip } from './settlement-bits';
 import { StatusMark } from './status-mark';
 import { Toolbar } from './toolbar';
@@ -114,6 +114,7 @@ export function TransactionsView() {
       )}
 
       <BulkBar ids={visibleSelected} rows={rows} />
+      <TransactionDrawer rows={rows} renderCategory={(row) => <CategoryCell row={row} />} />
     </section>
   );
 }
@@ -205,8 +206,9 @@ function DesktopRow({ row, ruleMatched }: { row: TableRow; ruleMatched: boolean 
         }}
         className={cn(
           'group border-b border-border/70 transition-colors duration-100 last:border-b-0',
-          'hover:bg-raised/50 data-selected:bg-accent-soft/60',
-          expanded && 'bg-raised/40 hover:bg-raised/40',
+          'cursor-pointer hover:bg-raised/50 data-selected:bg-accent-soft/60',
+          // The row open in the drawer: lit, with a brass edge.
+          expanded && 'bg-raised/70 shadow-[inset_2px_0_0_var(--brass)] hover:bg-raised/70',
         )}
       >
         <td className="py-2.5 pl-4 align-top">
@@ -261,16 +263,6 @@ function DesktopRow({ row, ruleMatched }: { row: TableRow; ruleMatched: boolean 
           <RowStatus row={row} ruleMatched={ruleMatched} />
         </td>
       </tr>
-      {expanded && (
-        <tr className="border-b border-border/70 bg-raised/40">
-          <td />
-          <td colSpan={5} className="pt-1 pr-4 pb-4">
-            <div className="animate-in fade-in-0 slide-in-from-top-1 duration-250 motion-reduce:animate-none">
-              <RowDetail txn={row} />
-            </div>
-          </td>
-        </tr>
-      )}
     </>
   );
 }
@@ -408,7 +400,7 @@ function MobileCard({ row, ruleMatched }: { row: TableRow; ruleMatched: boolean 
     <li
       data-row-id={row.id}
       data-selected={selected || undefined}
-      className={cn('px-3 py-3 data-selected:bg-accent-soft/60', expanded && 'bg-raised/40')}
+      className={cn('px-3 py-3 data-selected:bg-accent-soft/60', expanded && 'bg-raised/70')}
     >
       <div className="flex items-start gap-3">
         <span className="pt-0.5">
@@ -447,17 +439,6 @@ function MobileCard({ row, ruleMatched }: { row: TableRow; ruleMatched: boolean 
           <RowStatus row={row} ruleMatched={ruleMatched} />
         )}
       </div>
-      {expanded && (
-        <div className="mt-3 space-y-4 pl-7 animate-in fade-in-0 slide-in-from-top-1 duration-250 motion-reduce:animate-none">
-          <div className="space-y-1.5">
-            <p className="text-[12px] text-muted-foreground">Category</p>
-            <div className="rounded-md border border-border bg-background">
-              <CategoryCell row={row} />
-            </div>
-          </div>
-          <RowDetail txn={row} />
-        </div>
-      )}
     </li>
   );
 }
@@ -561,14 +542,19 @@ function BulkBar({ ids, rows }: { ids: string[]; rows: TableRow[] }) {
             Mark reviewed
           </button>
         )}
-        {canSettle && (
+        {(canSettle || (n >= 2 && settledPicked.length === 0)) && (
           <button
             type="button"
-            title="Money that passed through you: counts as neither spending nor income"
+            disabled={!canSettle}
+            title={
+              canSettle
+                ? 'Money that passed through you: counts as neither spending nor income'
+                : 'Pick at least one money in and one money out to settle them together'
+            }
             onClick={() =>
               settle({ kind: 'create', ids }, `${countLabel(n)} settled`).then(clearSelected)
             }
-            className="pressable h-8 rounded-md px-3 text-[13px] text-foreground transition-colors hover:bg-raised"
+            className="pressable h-8 rounded-md px-3 text-[13px] text-foreground transition-colors hover:bg-raised disabled:pointer-events-auto disabled:cursor-not-allowed disabled:text-subtle disabled:hover:bg-transparent"
           >
             Settle together
           </button>
