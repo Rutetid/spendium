@@ -4,9 +4,8 @@ import { useMutation } from '@tanstack/react-query';
 import type { Rule, Transaction } from '@/db/schema';
 import type { CategoryType } from '@/lib/categories';
 import { diffTransactions, undoRequests, type RowChange } from '@/lib/change-diff';
-import { normalizeMatchKey } from '@/lib/parse-statement';
 import { MIN_PATTERN_LENGTH } from '@/lib/rule-request';
-import { prettyVendor } from '@/lib/vendor';
+import { prettyVendor, vendorMatchKey } from '@/lib/vendor';
 import type { RuleUndo } from '@/lib/vendor-answer-server';
 import { notify } from '@/lib/toast';
 import { useAppStore } from '@/store/use-app-store';
@@ -159,7 +158,7 @@ export async function setCategoryFromRow(
   category: CategoryType,
 ): Promise<void> {
   const vendor = prettyVendor(row.particulars);
-  const vendorPattern = normalizeMatchKey(vendor);
+  const vendorPattern = vendorMatchKey(row.particulars);
   const pinOnly = () => send('/api/transactions', 'PATCH', { ids: [row.id], category });
   try {
     if (category === 'Unknown' || vendorPattern.length < MIN_PATTERN_LENGTH) {

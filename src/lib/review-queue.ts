@@ -4,7 +4,7 @@ import type { CategoryType } from './categories';
 import { matchedRulesFor, reviewState, type ReviewState } from './dashboard';
 import { normalizeMatchKey } from './parse-statement';
 import { MIN_PATTERN_LENGTH } from './rule-request';
-import { prettyVendor } from './vendor';
+import { prettyVendor, vendorMatchKey } from './vendor';
 
 /**
  * The Review screen's queue: rows that need a human, grouped by vendor so
@@ -69,7 +69,7 @@ export function buildReviewQueue(
     if (row.settlementId || row.transferId) continue;
     if (state === 'applied') continue;
     const vendor = prettyVendor(row.particulars);
-    const pattern = normalizeMatchKey(vendor);
+    const pattern = vendorMatchKey(row.particulars);
     // "Always ask" rules mean one answer per payment, never a vendor-wide rule.
     const asks = matchedRulesFor(row, rules).some((rule) => rule.mode === 'ask');
     if (asks || pattern.length < MIN_PATTERN_LENGTH) {

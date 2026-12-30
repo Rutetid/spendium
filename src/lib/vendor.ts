@@ -80,7 +80,100 @@ export function vendorName(particulars: string): string | null {
   return name && /[a-z]/i.test(name) ? name.trim() : null;
 }
 
+/**
+ * Narrations the bank writes itself (interest, deposits, ATM, charges,
+ * branch transfers) carry no payee, and printing them raw shows account and
+ * reference numbers. Each gets a plain label for display and a `key`: a
+ * piece of the raw narration (normalised) that every row of that kind
+ * contains, so rules and vendor grouping still match by substring.
+ */
+interface BankEvent {
+  label: string;
+  key: string;
+}
+
+const KEY = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+const BANK_EVENTS: [RegExp, (m: RegExpMatchArray, text: string) => BankEvent][] = [
+  // 520191053415260:Int.Pd:16-09-2026 to 15-12-2026
+  [/\bInt\.?\s?Pd\b/i, () => ({ label: 'Interest paid', key: 'intpd' })],
+  [/^CREDIT INTEREST\b/i, () => ({ label: 'Interest credited', key: 'creditinterest' })],
+  // TAX FOR TD…/INT FOR TD…/…/TRANSFER FROM…TDR …CLOSURE ON 15/10/2026
+  [
+    /^TAX FOR TD/i,
+    (_, text) =>
+      /CLOSURE/i.test(text)
+        ? { label: 'Fixed deposit closed', key: 'taxfortd' }
+        : { label: 'Fixed deposit interest', key: 'taxfortd' },
+  ],
+  [/\bATM\s*WDL\b/i, () => ({ label: 'ATM withdrawal', key: 'atmwdl' })],
+  // BRANCH : X/MERCHNT:00359443 INDRAPRASTHA CANCERSO NORTH D IN POS TXNSEQ NO …
+  [
+    /MERCHNT:\s*\S+\s+(.+?)\s+(?:IN\s+)?POS\b/i,
+    (m) => {
+      const words = m[1].trim().split(/\s+/);
+      // "RGCIRC DELHIIN": a city glued to the country code ends some names.
+      if (words.length > 1 && /^[A-Z]{3,}IN$/.test(words[words.length - 1])) words.pop();
+      const name = words.join(' ');
+      return { label: tidy(name), key: KEY(name) };
+    },
+  ],
+  // …/RTGS/SBIN/IDIBR5202…/PANKAJ K/Fund Tra/…
+  [
+    /\/(?:RTGS|NEFT|IMPS)\/[A-Z]{4}\/[A-Z0-9]+\/([^/]*[A-Za-z][^/]*)/i,
+    (m) => ({ label: tidy(m[1]), key: KEY(m[1]) }),
+  ],
+  [/^PENSION\b/i, () => ({ label: 'Pension', key: 'pension' })],
+  [/^REFUND\b/i, () => ({ label: 'Refund', key: 'refund' })],
+  [/DECLINE FEE/i, () => ({ label: 'Card decline fee', key: 'declinefee' })],
+  [/^SMS CHARGES\b/i, () => ({ label: 'SMS charges', key: 'smscharges' })],
+  // No payee and nothing stable to group by: a key for this row alone, since
+  // a bare 'upi' rule would catch every UPI payment.
+  [/^UPI\s+\d+/i, (_, text) => ({ label: 'UPI payment', key: KEY(text) })],
+  // TRTR/0APY45773612/24-12-2026 14:42:00/GBM: Atal Pension Yojana instalment
+  [/\/\d*APY\d/i, () => ({ label: 'Atal Pension Yojana', key: 'apy' })],
+];
+
+/** A segment that is only bookkeeping: references, dates, branch, amounts. */
+const NOISE =
+  /^(?:BRANCH\b|Txn Amt|Charges|Chq No|TRANSFER (?:FROM|TO)\b|Value Date)|\d{6,}|^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|^(?:UPI[A-Z]{0,3}|DR|CR|[A-Z]{4})$/i;
+
+function bankEvent(text: string): BankEvent | null {
+  for (const [pattern, make] of BANK_EVENTS) {
+    const m = text.match(pattern);
+    if (m) return make(m, text);
+  }
+  // Otherwise, the first segment that reads like a name (often a person
+  // on a branch transfer), else the branch itself.
+  const segment = text
+    .split('/')
+    .map((s) => s.trim())
+    .find((s) => /[a-z]{2}/i.test(s) && !NOISE.test(s));
+  if (segment) return { label: tidy(segment), key: KEY(segment) };
+  if (/^BRANCH\b/i.test(text)) return { label: 'Branch transaction', key: KEY(text) };
+  return null;
+}
+
+/** Long numbers (account, card, reference) cut to their last four. */
+function maskNumbers(text: string): string {
+  return text.replace(/\d{8,}/g, (n) => `••${n.slice(-4)}`);
+}
+
 export function prettyVendor(particulars: string): string {
   const name = vendorName(particulars);
-  return name ? tidy(name) : particulars.trim();
+  if (name) return tidy(name);
+  const text = particulars.trim();
+  return bankEvent(text)?.label ?? maskNumbers(text);
+}
+
+/**
+ * The normalised key a vendor-wide rule or review group is built from. It's
+ * always a substring of `normalizeMatchKey(particulars)` (rules match that
+ * way), which a friendly label like "Interest paid" would not be.
+ */
+export function vendorMatchKey(particulars: string): string {
+  const name = vendorName(particulars);
+  if (name) return KEY(tidy(name));
+  const event = bankEvent(particulars.trim());
+  return event ? event.key : KEY(particulars);
 }
