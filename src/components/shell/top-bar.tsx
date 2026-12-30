@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { AccountControl } from './account-control';
 import { AccountMenu } from './app-rail';
 import { LogoMark } from './logo';
+import { OwedPill } from './owed-pill';
 import { NAV, activeNavIndex } from './nav';
 import { RangeControl } from './range-control';
 
@@ -54,6 +55,7 @@ export function TopBar({
             <span className="tabular-nums">{reviewCount}</span> to review
           </Link>
         )}
+        <OwedPill className="hidden sm:inline-flex" />
 
         <div className="ml-auto flex items-center gap-2">
           <AccountControl />

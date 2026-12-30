@@ -13,6 +13,8 @@ export interface EditBody {
   userNotes?: string | null;
   tags?: string[];
   isClarificationNeeded?: boolean;
+  /** Of a payment out, how much someone owes back; null clears it. */
+  owedAmount?: number | null;
 }
 
 async function send(url: string, method: string, body?: unknown): Promise<Transaction[]> {

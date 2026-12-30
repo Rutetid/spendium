@@ -13,6 +13,7 @@ import { settle, useTransactionEdits } from '@/hooks/use-transaction-edits';
 import type { CategoryType } from '@/lib/categories';
 import { dateFilteredRows, matchedRulesFor } from '@/lib/dashboard';
 import { countLabel, deleteWithUndo } from '@/lib/delete-with-undo';
+import { outstandingOwed } from '@/lib/settlements';
 import { formatDay } from '@/lib/format';
 import {
   collectTags,
@@ -27,7 +28,7 @@ import { effectiveDateRange, useDashboardStore, useScopedTransactions } from '@/
 import { useTableStore } from '@/store/use-table-store';
 import { ConfirmDelete } from './confirm-delete';
 import { RowDetail } from './row-detail';
-import { SettledChip } from './settlement-bits';
+import { SettledChip, SettleStatusChip, UnsettledChip } from './settlement-bits';
 import { StatusMark } from './status-mark';
 import { Toolbar } from './toolbar';
 import { UploadsDialog } from './uploads-dialog';
@@ -57,7 +58,7 @@ export function TransactionsView() {
     // it shows exactly the rows the answer was about.
     // It ignores the account filter too.
     const base = pinned ? transactions : dateFilteredRows(scoped, range);
-    return sortTableRows(filterTableRows(base, rules, filters), sort);
+    return sortTableRows(filterTableRows(base, rules, filters, outstandingOwed(transactions)), sort);
   }, [transactions, scoped, rules, filters, sort, dateMode, customRange, monthFilter, pinned]);
 
   const allTags = useMemo(() => collectTags(transactions), [transactions]);
@@ -232,7 +233,7 @@ function DesktopRow({ row, ruleMatched }: { row: TableRow; ruleMatched: boolean 
               {row.userNotes && (
                 <StickyNote aria-label="Has a note" className="size-3 shrink-0 text-subtle" strokeWidth={1.8} />
               )}
-              {row.settlementId && <SettledChip />}
+              <SettleStatusChip row={row} />
               {!row.settlementId && row.tags.slice(0, 2).map((tag) => (
                 <span
                   key={tag}
@@ -322,7 +323,8 @@ function CategoryCell({ row }: { row: TableRow }) {
   };
 
   // Settled money counts as neither spending nor income: no category to pick.
-  if (row.settlementId) {
+  // A payment you were owed back for keeps one: your share is still spending.
+  if (row.settlementId && !row.owedAmount) {
     return (
       <span
         className="inline-flex h-8 items-center px-2 text-[13px] text-muted-foreground"
@@ -429,7 +431,7 @@ function MobileCard({ row, ruleMatched }: { row: TableRow; ruleMatched: boolean 
           <span className="mt-1 flex items-center gap-2 text-[12px] text-muted-foreground">
             <span className="tabular-nums">{formatDay(row.date)}</span>
             <span aria-hidden>·</span>
-            {row.settlementId ? (
+            {row.settlementId && row.owedLeft === null ? (
               <SettledChip />
             ) : unknown ? (
               <span className="text-accent">Needs a category</span>
@@ -437,6 +439,7 @@ function MobileCard({ row, ruleMatched }: { row: TableRow; ruleMatched: boolean 
               <CategoryLabel category={row.category!} className="min-w-0" />
             )}
             {!row.settlementId && row.review === 'suggested' && <span className="text-subtle">· suggested</span>}
+            {row.owedLeft !== null && <UnsettledChip amount={row.owedLeft} />}
           </span>
           <AccountChip accountId={row.accountId} className="mt-1.5" />
         </button>

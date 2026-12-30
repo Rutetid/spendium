@@ -9,7 +9,7 @@ import { askAboutRowPrompt } from '@/lib/copilot-prompts';
 import { deleteWithUndo } from '@/lib/delete-with-undo';
 import { formatInr } from '@/lib/format';
 import { useChatStore } from '@/store/use-chat-store';
-import { SettlementDetail } from './settlement-bits';
+import { OwedDetail, SettlementDetail } from './settlement-bits';
 import { SourceDetail } from './source-detail';
 
 /**
@@ -110,6 +110,7 @@ export function RowDetail({ txn }: { txn: Transaction }) {
             />
           </div>
         </Field>
+        <OwedDetail txn={txn} />
         <SettlementDetail txn={txn} />
         <SourceDetail txn={txn} />
         <div className="flex flex-wrap gap-2">

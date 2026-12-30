@@ -10,6 +10,7 @@ type Tracked = Pick<Transaction, 'category' | 'isClarificationNeeded' | 'userNot
   settlementId: string | null;
   /** Older rows (stores persisted before the column) may lack it. */
   categorySource?: Transaction['categorySource'];
+  owedAmount?: number | null;
 };
 
 export interface RowChange {
@@ -25,6 +26,7 @@ const tracked = (row: Transaction): Tracked => ({
   tags: row.tags,
   settlementId: row.settlementId ?? null,
   categorySource: row.categorySource,
+  owedAmount: row.owedAmount ?? null,
 });
 
 const sameTags = (a: readonly string[], b: readonly string[]) =>
@@ -42,6 +44,7 @@ export function diffTransactions(
     if (
       old.category !== row.category ||
       old.categorySource !== row.categorySource ||
+      (old.owedAmount ?? null) !== (row.owedAmount ?? null) ||
       old.isClarificationNeeded !== row.isClarificationNeeded ||
       (old.userNotes ?? null) !== (row.userNotes ?? null) ||
       !sameTags(old.tags, row.tags) ||
@@ -70,6 +73,7 @@ export interface ChangeSummary {
 const fieldsChanged = ({ before, after }: RowChange) =>
   before.category !== after.category ||
   before.categorySource !== after.categorySource ||
+  (before.owedAmount ?? null) !== (after.owedAmount ?? null) ||
   before.isClarificationNeeded !== after.isClarificationNeeded ||
   before.userNotes !== after.userNotes ||
   !sameTags(before.tags, after.tags);
@@ -118,6 +122,7 @@ export interface FieldUndo {
   userNotes: string | null;
   tags: string[];
   categorySource?: Transaction['categorySource'];
+  owedAmount?: number | null;
 }
 
 /** Takes rows back out of a settlement (all of it, when it was new). */
@@ -145,17 +150,20 @@ export type UndoRequest = FieldUndo | UnsettleUndo | ResettleUndo;
  */
 export function undoRequests(changes: readonly RowChange[]): UndoRequest[] {
   const groups = new Map<string, FieldUndo>();
-  for (const { id, before } of changes.filter(fieldsChanged)) {
+  for (const { id, before, after } of changes.filter(fieldsChanged)) {
     const key = JSON.stringify([
       before.category,
       before.categorySource,
+      before.owedAmount ?? null,
       before.isClarificationNeeded,
       before.userNotes,
       before.tags,
     ]);
+    const owedChanged = (before.owedAmount ?? null) !== (after.owedAmount ?? null);
     const group = groups.get(key);
     if (group) {
       group.ids.push(id);
+      if (owedChanged) group.owedAmount = before.owedAmount ?? null;
     } else {
       groups.set(key, {
         ids: [id],
@@ -164,6 +172,8 @@ export function undoRequests(changes: readonly RowChange[]): UndoRequest[] {
         userNotes: before.userNotes ?? null,
         tags: [...before.tags],
         ...(before.categorySource ? { categorySource: before.categorySource } : {}),
+        // Only sent when it changed: rows that never had one stay untouched.
+        ...(owedChanged ? { owedAmount: before.owedAmount ?? null } : {}),
       });
     }
   }

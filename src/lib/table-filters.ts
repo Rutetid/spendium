@@ -46,6 +46,8 @@ export function activeFilterCount(filters: TableFilters): number {
 export interface TableRow extends Transaction {
   vendor: string;
   review: ReviewState;
+  /** Still owed back to the user for this payment ("Unsettled"), if any. */
+  owedLeft: number | null;
 }
 
 function matchesStatus(review: ReviewState, status: TableFilters['status']): boolean {
@@ -60,6 +62,8 @@ export function filterTableRows(
   rows: readonly Transaction[],
   rules: readonly RuleRecord[],
   filters: TableFilters,
+  /** From outstandingOwed over every row (lib/settlements). */
+  owed: ReadonlyMap<string, number> = new Map(),
 ): TableRow[] {
   const terms = filters.query.toLowerCase().split(/\s+/).filter(Boolean);
   const categories = new Set(filters.categories);
@@ -74,13 +78,16 @@ export function filterTableRows(
     const review = reviewState(row, rules);
     if (!matchesStatus(review, filters.status)) continue;
     const vendor = prettyVendor(row.particulars);
+    const owedLeft = owed.get(row.id) ?? null;
     if (terms.length > 0) {
-      const haystack = [vendor, row.particulars, row.category ?? '', row.userNotes ?? '', ...row.tags]
+      // "unsettled" and "settled" find rows by their status too.
+      const status = owedLeft !== null ? 'unsettled owed' : row.settlementId ? 'settled' : '';
+      const haystack = [vendor, row.particulars, row.category ?? '', row.userNotes ?? '', status, ...row.tags]
         .join(' ')
         .toLowerCase();
       if (!terms.every((term) => haystack.includes(term))) continue;
     }
-    out.push({ ...row, vendor, review });
+    out.push({ ...row, vendor, review, owedLeft });
   }
   return out;
 }

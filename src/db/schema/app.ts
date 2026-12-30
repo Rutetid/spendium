@@ -127,6 +127,9 @@ export const transactions = pgTable(
     settlementId: text('settlement_id').references(() => settlements.id, {
       onDelete: 'set null',
     }),
+    /** Of this payment out, how much someone owes the user back ("Unsettled").
+     * Not the user's spending; a later credit can settle it. See lib/settlements. */
+    owedAmount: doublePrecision('owed_amount'),
     /** Shared by the debit and credit of a move between the user's own accounts. */
     transferId: text('transfer_id'),
     /** Identity within an account, for skipping rows already imported. See lib/dedupe. */

@@ -27,6 +27,7 @@ import {
   useDateFilteredRows,
   useSettledSpend,
 } from '@/store/use-dashboard-store';
+import { useOwedList } from '@/components/shell/owed-pill';
 import { useTableStore } from '@/store/use-table-store';
 
 /**
@@ -172,7 +173,9 @@ function KeptAside({
 }) {
   const router = useRouter();
   const pinIds = useTableStore((s) => s.pinIds);
-  if (neutralCount === 0 && unclassifiedCount === 0 && settled === 0) return null;
+  const owed = useOwedList();
+  const owedTotal = owed.reduce((sum, o) => sum + o.left, 0);
+  if (owed.length === 0 && neutralCount === 0 && unclassifiedCount === 0 && settled === 0) return null;
 
   // Money moved between your own accounts, apart from transfers to people.
   const own = { out: 0, in: 0, count: 0 };
@@ -203,6 +206,19 @@ function KeptAside({
       )}
       {own.count > 0 && <span>{ownLine(own)}</span>}
       {settled > 0 && <span>{compact(settled)} spent on others&rsquo; behalf, settled</span>}
+      {owed.length > 0 && (
+        // On wider screens this lives beside the page title (OwedPill).
+        <button
+          type="button"
+          onClick={() => {
+            pinIds(owed.map((o) => o.row.id), 'still owed to you');
+            router.push('/dashboard/transactions');
+          }}
+          className="pressable rounded-sm text-foreground/80 sm:hidden"
+        >
+          {compact(owedTotal)} owed to you ({plural(owed.length, 'payment')})
+        </button>
+      )}
       {unclassifiedCount > 0 && (
         <button
           type="button"

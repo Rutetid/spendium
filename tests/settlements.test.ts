@@ -12,7 +12,7 @@ import { fillDailyExpenses } from '../src/lib/llm-categorize';
 import { matchRules, type MatchedTransaction, type MatchRule } from '../src/lib/match-rules';
 import { normalizeMatchKey, type ParsedTransaction } from '../src/lib/parse-statement';
 import { parseSettlementCreate, settlementProblem } from '../src/lib/settlement-request';
-import { countedAmounts, countedRows, settledSpend, suggestSettlements } from '../src/lib/settlements';
+import { countedAmounts, countedRows, outstandingOwed, settleStatus, settledSpend, suggestSettlements } from '../src/lib/settlements';
 
 let seq = 0;
 function row(overrides: Partial<Transaction> & { amount: number; type: 'debit' | 'credit' }): Transaction {
@@ -25,6 +25,7 @@ function row(overrides: Partial<Transaction> & { amount: number; type: 'debit' |
     particulars: 'UPI/SOMEONE/BANK/1',
     category: 'Other',
     categorySource: 'auto',
+    owedAmount: null,
     tags: [],
     isClarificationNeeded: false,
     userNotes: null,
@@ -253,4 +254,43 @@ test('selectForBulk: amount, direction, weekdays, and only undecided rows by def
   assert.deepEqual(picked.map((r) => r.id), [mon.id]);
   const withFood = selectForBulk([food], { maxAmount: 40, currentCategories: ['Food & Grocery'] });
   assert.equal(withFood.length, 1);
+});
+
+// --- owed back ("Unsettled") ------------------------------------------------
+
+test('owed: only your share counts; once repaid, the same share still counts', () => {
+  const cafe = row({ amount: 1000, type: 'debit', category: 'Food & Grocery', owedAmount: 500 });
+  assert.equal(countedAmounts([cafe]).get(cafe.id), 500);
+  assert.deepEqual([...outstandingOwed([cafe])], [[cafe.id, 500]]);
+
+  const back = row({ amount: 500, type: 'credit', date: '2026-11-12', settlementId: 'g' });
+  const settledCafe = { ...cafe, settlementId: 'g' };
+  const counted = countedAmounts([settledCafe, back]);
+  assert.equal(counted.get(settledCafe.id), 500);
+  assert.equal(counted.get(back.id), 0);
+  assert.equal(outstandingOwed([settledCafe, back]).size, 0);
+  assert.equal(settleStatus(settledCafe, outstandingOwed([settledCafe, back])), 'settled');
+});
+
+test('owed: a partial repayment leaves the rest unsettled; overpaying beyond the payment is income', () => {
+  const cafe = row({ amount: 1000, type: 'debit', owedAmount: 1000, settlementId: 'g' });
+  const part = row({ amount: 600, type: 'credit', settlementId: 'g' });
+  assert.equal(countedAmounts([cafe, part]).get(cafe.id), 0);
+  assert.equal(outstandingOwed([cafe, part]).get(cafe.id), 400);
+  assert.equal(settleStatus(cafe, outstandingOwed([cafe, part])), 'unsettled');
+
+  const lots = row({ amount: 1200, type: 'credit', settlementId: 'h' });
+  const meal = row({ amount: 1000, type: 'debit', owedAmount: 1000, settlementId: 'h' });
+  assert.equal(countedAmounts([meal, lots]).get(lots.id), 200);
+});
+
+test('owed: a matching credit is suggested as the repayment, not used as a cover', () => {
+  const cafe = row({ amount: 1000, type: 'debit', owedAmount: 500, date: '2026-11-10' });
+  const before = row({ amount: 500, type: 'credit', category: 'Peer Transfers', date: '2026-11-01' });
+  const back = row({ amount: 500, type: 'credit', category: 'Peer Transfers', date: '2026-11-20' });
+  const [first, ...rest] = suggestSettlements([cafe, before, back]);
+  assert.equal(first?.kind, 'repay');
+  assert.equal(first?.creditId, back.id);
+  assert.deepEqual(first?.debitIds, [cafe.id]);
+  assert.ok(rest.every((s) => !s.debitIds.includes(cafe.id)));
 });

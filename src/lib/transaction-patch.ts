@@ -27,6 +27,8 @@ const patchSchema = z
     tags: z.array(z.string().trim().min(1).max(32)).max(12).optional(),
     isClarificationNeeded: z.boolean().optional(),
     categorySource: z.enum(['auto', 'rule', 'you']).optional(),
+    /** Of a payment out, how much someone owes back; null clears it. */
+    owedAmount: z.number().positive().max(1e10).nullable().optional(),
   })
   .strict()
   .refine((body) => (body.id === undefined) !== (body.ids === undefined), {
@@ -37,7 +39,8 @@ const patchSchema = z
       body.category !== undefined ||
       body.userNotes !== undefined ||
       body.tags !== undefined ||
-      body.isClarificationNeeded !== undefined,
+      body.isClarificationNeeded !== undefined ||
+      body.owedAmount !== undefined,
     { message: 'Nothing to update.' },
   );
 
@@ -47,6 +50,7 @@ export interface TransactionUpdate {
   tags?: string[];
   isClarificationNeeded?: boolean;
   categorySource?: CategorySource;
+  owedAmount?: number | null;
 }
 
 export type ParsedPatch =
@@ -65,6 +69,9 @@ export function parseTransactionPatch(body: unknown): ParsedPatch {
     update.category = data.category;
     update.isClarificationNeeded = false;
     update.categorySource = 'you';
+  }
+  if (data.owedAmount !== undefined) {
+    update.owedAmount = data.owedAmount === null ? null : Math.round(data.owedAmount * 100) / 100;
   }
   if (data.categorySource !== undefined) {
     update.categorySource = data.categorySource;

@@ -28,6 +28,21 @@ export async function PATCH(req: Request) {
     return Response.json({ error: parsed.error }, { status: 400 });
   }
 
+  // Only a payment out can be owed back, and never more than it was.
+  const owed = parsed.update.owedAmount;
+  if (owed !== undefined && owed !== null) {
+    const targets = await db
+      .select({ type: transactions.type, amount: transactions.amount })
+      .from(transactions)
+      .where(and(inArray(transactions.id, parsed.ids), eq(transactions.userId, session.user.id)));
+    if (targets.some((t) => t.type !== 'debit')) {
+      return Response.json({ error: 'Only a payment out can be owed back to you.' }, { status: 400 });
+    }
+    if (targets.some((t) => owed > t.amount + 0.001)) {
+      return Response.json({ error: 'That’s more than the payment was.' }, { status: 400 });
+    }
+  }
+
   const rows = await db
     .update(transactions)
     .set(parsed.update)

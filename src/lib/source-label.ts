@@ -3,7 +3,7 @@
  * the row's details and anywhere else that names a row's source. Pure.
  */
 import { accountLabel, type AccountSummary } from './accounts';
-import { formatDay, formatFullDay } from './format';
+import { formatDay, formatFullDay, localIsoDate } from './format';
 
 /** What the source label needs to know about an upload. */
 export interface UploadInfo {
@@ -53,7 +53,7 @@ export function sourceParts(
     statement = [
       covered ? `Statement ${covered}` : 'Statement',
       upload.fileName ? ` (${upload.fileName})` : '',
-      `, uploaded ${formatDay(upload.uploadedAt.slice(0, 10))}`,
+      `, uploaded ${formatDay(localIsoDate(new Date(upload.uploadedAt)))}`,
     ].join('');
   }
   return {
